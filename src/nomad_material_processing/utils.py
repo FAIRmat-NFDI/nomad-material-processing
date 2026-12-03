@@ -46,7 +46,8 @@ def create_archive(entity, archive, file_name) -> str:
 
 def populated(section) -> set[str]:
     """
-    Names of the quantities and subsections of `section` that have a value now.
+    Names of the quantities and subsections of `section` that have a value now,
+    including their aliases.
 
     Quantities that only have their default, quantities that NOMAD computes on access
     (`Quantity(derived=...)`) and empty subsection lists do not count. Used to keep
@@ -65,8 +66,9 @@ def populated(section) -> set[str]:
     """
     quantities = {
         name
-        for name, quantity in section.m_def.all_quantities.items()
+        for quantity in section.m_def.all_quantities.values()
         if quantity.derived is None and section.m_is_set(quantity)
+        for name in [quantity.name, *quantity.aliases]
     }
     sub_sections = {
         name
