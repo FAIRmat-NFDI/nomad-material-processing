@@ -76,7 +76,10 @@ class MolarConcentration(ArchiveSection):
     calculated_concentration = Quantity(
         type=float,
         description="""
-        The expected concentration calculated from the component moles and total volume.
+        The amount of substance of the component divided by the sum of the volumes of
+        all components before mixing. Kept for existing entries; see `molarity` for the
+        amount per volume of the final solution and `amount_per_solvent_volume` for the
+        amount per volume of the solvents.
         """,
         a_eln=ELNAnnotation(
             defaultDisplayUnit='mol / liter',
@@ -153,7 +156,10 @@ class BaseSolutionComponent(Component):
 
     volume = Quantity(
         type=float,
-        description='The volume of the liquid component.',
+        description="""
+        Before mixing: the volume of the component as added, for example as pipetted.
+        Entered, or derived from its mass and density.
+        """,
         a_eln=ELNAnnotation(
             component='NumberEditQuantity',
             defaultDisplayUnit='milliliter',
@@ -176,9 +182,19 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
                     'name',
                     'substance_name',
                     'component_role',
+                    # before mixing
                     'volume',
                     'density',
                     'mass',
+                    'molar_mass',
+                    'amount_of_substance',
+                    # in the final solution
+                    'molarity',
+                    'mass_concentration',
+                    'molality',
+                    'amount_per_solvent_volume',
+                    'mole_fraction',
+                    'volume_fraction',
                     'molar_concentration',
                 ],
                 visible=Filter(
@@ -209,9 +225,9 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
     mass = Quantity(
         type=float,
         description="""
-        The mass of the component without the container. Can be calculated automatically
-        if `volume` and `density` are available or if `amount_of_substance`
-        and `pure_substance.molecular_mass` are available.
+        Before mixing: the mass of the component as added, without the container.
+        Entered, or derived from `volume` and `density`, or from `amount_of_substance`
+        and the molar mass (see `molar_mass`). An entered value is never replaced.
         """,
         a_eln=ELNAnnotation(
             component='NumberEditQuantity',
@@ -224,8 +240,8 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
         link='https://doi.org/10.1351/goldbook.A00297',
         type=float,
         description="""
-        The number of elementary entities of the given substance. Can be calculated
-        automatically if `mass` and `pure_substance.molecular_mass` are available.
+        Before mixing: the amount of substance of the component as added. Entered, or
+        derived from `mass` and the molar mass (see `molar_mass`).
         """,
         a_eln=ELNAnnotation(
             component='NumberEditQuantity',
@@ -236,13 +252,117 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
     )
     density = Quantity(
         type=float,
-        description='The density of the liquid component.',
+        description="""
+        Before mixing: the density of the component as added. Entered, or derived from
+        `mass` and `volume`.
+        """,
         a_eln=ELNAnnotation(
             component='NumberEditQuantity',
             defaultDisplayUnit='gram / milliliter',
             minValue=0,
         ),
         unit='gram / milliliter',
+    )
+    molar_mass = Quantity(
+        type=float,
+        description="""
+        Before mixing: the molar mass of the substance, used to convert between `mass`
+        and `amount_of_substance`. An entered value takes precedence. If none is
+        entered, `pure_substance.molar_mass` is used (PubChem molecular weight, natural
+        isotope abundance). If that is missing, `pure_substance.molecular_mass` (PubChem
+        exact mass of the most abundant isotopes) times the Avogadro constant is used.
+        A value taken from `pure_substance` is not written into this field.
+        """,
+        a_eln=ELNAnnotation(
+            component='NumberEditQuantity',
+            defaultDisplayUnit='gram / mole',
+            minValue=0,
+        ),
+        unit='gram / mole',
+    )
+    molarity = Quantity(
+        type=float,
+        description="""
+        In the final solution: the amount of substance of the component per volume of
+        the solution after mixing. Entered, or derived from `amount_of_substance` and
+        the volume of the solution.
+        """,
+        a_eln=ELNAnnotation(
+            component='NumberEditQuantity',
+            defaultDisplayUnit='mole / liter',
+            minValue=0,
+        ),
+        unit='mole / liter',
+    )
+    mass_concentration = Quantity(
+        type=float,
+        description="""
+        In the final solution: the mass of the component per volume of the solution
+        after mixing. Entered, or derived from `mass` and the volume of the solution.
+        """,
+        a_eln=ELNAnnotation(
+            component='NumberEditQuantity',
+            defaultDisplayUnit='gram / liter',
+            minValue=0,
+        ),
+        unit='gram / liter',
+    )
+    molality = Quantity(
+        type=float,
+        description="""
+        In the final solution: the amount of substance of the component per mass of all
+        solvents before mixing. Entered, or derived from `amount_of_substance` and the
+        masses of the solvents.
+        """,
+        a_eln=ELNAnnotation(
+            component='NumberEditQuantity',
+            defaultDisplayUnit='mole / kilogram',
+            minValue=0,
+        ),
+        unit='mole / kilogram',
+    )
+    amount_per_solvent_volume = Quantity(
+        type=float,
+        description="""
+        In the final solution: the amount of substance of the component per volume of
+        all solvents before mixing. Not the same as `molarity`, which refers to the
+        volume of the solution after mixing. Entered, or derived from
+        `amount_of_substance` and the volumes of the solvents.
+        """,
+        a_eln=ELNAnnotation(
+            component='NumberEditQuantity',
+            defaultDisplayUnit='mole / liter',
+            minValue=0,
+        ),
+        unit='mole / liter',
+    )
+    mole_fraction = Quantity(
+        type=float,
+        description="""
+        In the final solution: the amount of substance of the component divided by the
+        sum over all components. Entered, or derived when the amounts of all components
+        are known.
+        """,
+        a_eln=ELNAnnotation(
+            component='NumberEditQuantity',
+            minValue=0,
+            maxValue=1,
+        ),
+    )
+    volume_fraction = Quantity(
+        type=float,
+        description="""
+        In the final solution: the volume of the component divided by the sum of the
+        volumes of all components, all taken before mixing. Only with volumes before
+        mixing do the fractions sum to 1; the volume of the component divided by the
+        volume of the solution is a different quantity, because volumes are not
+        additive. Entered, or derived when the volumes of all components are known.
+        """,
+        a_eln=ELNAnnotation(
+            component='NumberEditQuantity',
+            minValue=0,
+            maxValue=1,
+        ),
     )
     molar_concentration = SubSection(section_def=MolarConcentration)
     pure_substance = SubSection(section_def=PubChemPureSubstanceSection)
@@ -342,10 +462,12 @@ class Solution(CompositeSystem, EntryData):
                     'datetime',
                     'lab_id',
                     'ph_value',
-                    'calculated_volume',
+                    # after mixing
                     'measured_volume',
                     'mass',
                     'density',
+                    # before mixing
+                    'calculated_volume',
                     'description',
                     'components',
                     'elemental_composition',
@@ -365,24 +487,36 @@ class Solution(CompositeSystem, EntryData):
         ),
     )
     density = Quantity(
-        description='The density of the solution.',
+        description="""
+        After mixing: the density of the solution. Entered, or derived from `mass` and
+        `measured_volume`, never from `calculated_volume`.
+        """,
         type=float,
         a_eln=ELNAnnotation(
+            component='NumberEditQuantity',
             defaultDisplayUnit='gram / milliliter',
+            minValue=0,
         ),
         unit='gram / milliliter',
     )
     mass = Quantity(
-        description='The mass of the solution.',
+        description="""
+        After mixing: the mass of the solution. Entered, or derived as the sum of the
+        masses of all components if every component has a mass.
+        """,
         type=float,
         a_eln=ELNAnnotation(
+            component='NumberEditQuantity',
             defaultDisplayUnit='gram',
+            minValue=0,
         ),
         unit='kilogram',
     )
     calculated_volume = Quantity(
-        description="""The final expected volume of the solution, which is the sum of
-        volume of its liquid components.
+        description="""
+        Before mixing: the sum of the volumes of the components as added. Not the
+        volume of the solution, because volumes are not additive; see
+        `measured_volume`.
         """,
         type=float,
         a_eln=ELNAnnotation(
@@ -391,8 +525,13 @@ class Solution(CompositeSystem, EntryData):
         unit='liter',
     )
     measured_volume = Quantity(
-        description='The volume of the solution as observed or measured.',
+        description="""
+        After mixing: the volume of the solution an operator would measure. Entered as measured, or derived from
+        `mass` and `density`. Used for `molarity` and `mass_concentration` of the
+        components.
+        """,
         type=float,
+        aliases=['volume'],
         a_eln=ELNAnnotation(
             component='NumberEditQuantity',
             defaultDisplayUnit='milliliter',
