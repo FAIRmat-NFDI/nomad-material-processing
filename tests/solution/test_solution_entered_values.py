@@ -445,3 +445,42 @@ def test_concentration_after_dilution(mock_pubchem):
     assert result.solutes[0].molarity.to('mol/L').magnitude == pytest.approx(
         expected.to('mol/L').magnitude, rel=1e-3
     )
+
+
+def test_fractions_of_the_substances(mock_pubchem):
+    # 12.92 mmol of DMF (0.944 g) and 1 mmol of lead iodide (0.461 g); the lead
+    # iodide was weighed, so there is no volume and no volume fraction.
+    result, _ = normalized_with_logs(lead_iodide_in_dmf())
+
+    dmf, lead_iodide = result.solvents[0], result.solutes[0]
+    assert lead_iodide.mole_fraction == pytest.approx(0.0719, rel=1e-3)
+    assert dmf.mole_fraction == pytest.approx(0.9281, rel=1e-3)
+    assert lead_iodide.mass_fraction == pytest.approx(0.328, rel=1e-3)
+    assert dmf.mass_fraction == pytest.approx(0.672, rel=1e-3)
+    assert lead_iodide.volume_fraction is None
+    assert dmf.volume_fraction is None
+
+
+@pytest.mark.parametrize(
+    'lead_iodide_mole_fraction, expected_dmf_mole_fraction, expected_warning',
+    [(0.07, 0.93, None), (1.2, None, 'add up to 1.2, not 1')],
+    ids=['last fraction is 1 minus the others', 'fractions above 1'],
+)
+def test_entered_mole_fractions_add_up_to_1(
+    mock_pubchem,
+    lead_iodide_mole_fraction,
+    expected_dmf_mole_fraction,
+    expected_warning,
+):
+    result, logs = normalized_with_logs(
+        lead_iodide_in_dmf(lead_iodide={'mole_fraction': lead_iodide_mole_fraction})
+    )
+
+    dmf = result.solvents[0]
+    if expected_dmf_mole_fraction is None:
+        assert dmf.mole_fraction is None
+    else:
+        assert dmf.mole_fraction == pytest.approx(expected_dmf_mole_fraction)
+    warnings = [entry['event'] for entry in logs if entry['log_level'] == 'warning']
+    if expected_warning is not None:
+        assert any(expected_warning in warning for warning in warnings)

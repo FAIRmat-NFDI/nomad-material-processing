@@ -40,7 +40,8 @@ lets relations that need values computed later, for example by a parent section,
 applied at that point.
 
 A value whose inputs are not all known yet cannot be computed (Python raises a
-`TypeError` for `None * ...`).
+`TypeError` for `None * ...`). A relation raises `NotComputable` if its inputs allow
+no value, e.g. a fraction of 1 or more where a part of a total is computed.
 
 `derive_values(section, entered, logger)` in `normalize` applies the relations:
 
@@ -54,10 +55,14 @@ A value whose inputs are not all known yet cannot be computed (Python raises a
 
 from typing import TYPE_CHECKING
 
-from nomad_material_processing.utils import RTOL
+from nomad_material_processing.utils import RTOL, populated
 
 if TYPE_CHECKING:
     from structlog.stdlib import BoundLogger
+
+
+class NotComputable(Exception):
+    """Raised by a relation whose inputs allow no value."""
 
 
 def relation(*quantities: str, group: str | None = None):
@@ -109,7 +114,7 @@ def solve(section, method, solve_for):
     """The value of `solve_for` from `method`, or `None` if it cannot be computed."""
     try:
         value = method(section, solve_for)
-    except (TypeError, ZeroDivisionError):
+    except (TypeError, ZeroDivisionError, NotComputable):
         return None
     if value is None:
         raise ValueError(f'Relation {method.__name__} cannot solve for "{solve_for}".')
@@ -190,3 +195,28 @@ def derive_values(
             f'({equations}): {values}. No values were derived.'
         )
     return False
+
+
+def derive_values_together(
+    sections: list,
+    entered: list[set[str]],
+    logger: 'BoundLogger' = None,
+    group: str | None = None,
+) -> None:
+    """
+    `derive_values` for sections whose relations depend on each other's values, such
+    as fractions of a total: passes over all sections until none gains a value, then a
+    last pass that reports values that do not agree, once. `entered[i]` belongs to
+    `sections[i]`.
+    """
+
+    def known():
+        return [populated(section) for section in sections]
+
+    before = None
+    while before != known():
+        before = known()
+        for section, entered_values in zip(sections, entered):
+            derive_values(section, entered_values, group=group)
+    for section, entered_values in zip(sections, entered):
+        derive_values(section, entered_values, logger, group)
