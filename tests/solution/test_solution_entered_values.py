@@ -325,7 +325,13 @@ def lead_iodide_in_dmf(lead_iodide=None, **entered):
     [
         (
             {},
-            {'mass': 1.405 * ureg('g'), 'measured_volume': None, 'density': None},
+            {
+                'mass': 1.405 * ureg('g'),
+                'measured_volume': None,
+                'density': None,
+                # lead iodide was weighed: no volume before mixing
+                'calculated_volume': None,
+            },
         ),
         (
             {'density': 1.307 * ureg('g/mL')},
@@ -379,5 +385,63 @@ def test_component_without_mass_is_reported_once(mock_pubchem):
 
     warnings = [entry['event'] for entry in logs if entry['log_level'] == 'warning']
     assert len(warnings) == 1
-    assert 'not listed in solutes' in warnings[0]
     assert 'is not derived' in warnings[0]
+
+
+@pytest.mark.parametrize(
+    'entered, expected',
+    [
+        (
+            {'density': 1.307 * ureg('g/mL')},
+            {
+                'molarity': 0.930 * ureg('mol/L'),
+                'mass_concentration': 428.8 * ureg('g/L'),
+                'molality': 1.059 * ureg('mol/kg'),
+                'amount_per_solvent_volume': 1.000 * ureg('mol/L'),
+            },
+        ),
+        (
+            {},
+            {
+                'molarity': None,
+                'mass_concentration': None,
+                'molality': 1.059 * ureg('mol/kg'),
+                'amount_per_solvent_volume': 1.000 * ureg('mol/L'),
+            },
+        ),
+    ],
+    ids=['volume of the solution known', 'volume of the solution not known'],
+)
+def test_concentrations_of_a_solute(mock_pubchem, entered, expected):
+    # 1 mmol of lead iodide; 1.075 mL of solution; 0.944 g and 1 mL of DMF.
+    result, _ = normalized_with_logs(lead_iodide_in_dmf(**entered))
+
+    lead_iodide = result.solutes[0]
+    for name, value in expected.items():
+        if value is None:
+            assert getattr(lead_iodide, name) is None, name
+        else:
+            assert getattr(lead_iodide, name).to(
+                value.units
+            ).magnitude == pytest.approx(value.magnitude, rel=1e-3), name
+
+
+def test_concentration_after_dilution(mock_pubchem):
+    # A fifth of the salt water (2 g of sodium chloride), diluted to 200 mL.
+    result, _ = normalized_with_logs(
+        Solution(
+            measured_volume=200 * ureg('mL'),
+            components=[
+                SolutionComponentReference(
+                    system=salt_water(measured_volume=500 * ureg('mL')),
+                    volume=100 * ureg('mL'),
+                ),
+                SolutionComponent(substance_name='Water', mass=100 * ureg('g')),
+            ],
+        )
+    )
+
+    expected = 2 * ureg('g') / (58.44 * ureg('g/mol')) / (200 * ureg('mL'))
+    assert result.solutes[0].molarity.to('mol/L').magnitude == pytest.approx(
+        expected.to('mol/L').magnitude, rel=1e-3
+    )
