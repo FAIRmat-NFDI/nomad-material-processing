@@ -34,6 +34,11 @@ equation connects. It returns the value of the quantity `solve_for`:
                 case 'density':
                     return self.mass / self.volume
 
+`@relation(..., group='in solution')` puts a relation into a group. `derive_values`
+with a `group` applies only the relations of that group, without one all of them. This
+lets relations that need values computed later, for example by a parent section, be
+applied at that point.
+
 A value whose inputs are not all known yet cannot be computed (Python raises a
 `TypeError` for `None * ...`).
 
@@ -55,11 +60,15 @@ if TYPE_CHECKING:
     from structlog.stdlib import BoundLogger
 
 
-def relation(*quantities: str):
-    """Marks a method of a section as a relation between the named quantities."""
+def relation(*quantities: str, group: str | None = None):
+    """
+    Marks a method of a section as a relation between the named quantities, optionally
+    in a `group`.
+    """
 
     def mark(method):
         method.quantities = quantities
+        method.group = group
         return method
 
     return mark
@@ -76,14 +85,24 @@ def total(values):
     return sum(values[1:], values[0])
 
 
-def relations_of(section) -> list:
-    """The relations defined in the class of `section` and its base classes."""
+def relations_of(section, group: str | None = None) -> list:
+    """
+    The relations defined in the class of `section` and its base classes, only those
+    of `group` if given.
+    """
     found = {}
     for cls in reversed(type(section).__mro__):
         for name, attribute in vars(cls).items():
             if hasattr(attribute, 'quantities') and callable(attribute):
                 found[name] = attribute
-    return list(found.values())
+    return [method for method in found.values() if group in {None, method.group}]
+
+
+def quantities_of(section, group: str | None = None) -> set[str]:
+    """The quantities connected by the relations of `section`, see `relations_of`."""
+    return {
+        name for method in relations_of(section, group) for name in method.quantities
+    }
 
 
 def solve(section, method, solve_for):
@@ -127,16 +146,22 @@ def apply(section, method, report=None) -> bool:
     return False
 
 
-def derive_values(section, entered: set[str], logger: 'BoundLogger' = None) -> bool:
+def derive_values(
+    section,
+    entered: set[str],
+    logger: 'BoundLogger' = None,
+    group: str | None = None,
+) -> bool:
     """
-    Fills in the empty quantities of `section` that its relations can compute, until
+    Fills in the empty quantities of `section` that its relations (of `group`, if
+    given) can compute, until
     nothing changes. Then checks all relations once. If the entered values do not
     agree, every derived value is unset again and a warning is logged.
 
     Returns:
         bool: Whether the entered values are consistent.
     """
-    methods = relations_of(section)
+    methods = relations_of(section, group)
 
     def run(report=None):
         return [apply(section, method, report) for method in methods]
@@ -149,7 +174,7 @@ def derive_values(section, entered: set[str], logger: 'BoundLogger' = None) -> b
     if not conflicts:
         return True
 
-    quantities = {name for method in methods for name in method.quantities}
+    quantities = quantities_of(section, group)
     for name in quantities - entered:
         setattr(section, name, None)
     if logger:
