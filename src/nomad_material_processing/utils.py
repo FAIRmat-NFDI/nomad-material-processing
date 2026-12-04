@@ -16,6 +16,9 @@
 # limitations under the License.
 #
 
+RTOL = 1e-6
+"""Relative tolerance for comparing physical values (smaller differences: rounding)."""
+
 
 def get_reference(upload_id, entry_id):
     return f'../uploads/{upload_id}/archive/{entry_id}#data'
@@ -55,8 +58,8 @@ def populated(section) -> set[str]:
 
     - `entered = populated(self)` as the first statement of `normalize()`, before
       `super().normalize()` and before writing any value.
-    - Derive a value only if `missing(...)` lists it; unset a value only if it is not
-      in `entered`. What is populated later was derived: `populated(self) - entered`.
+    - Derive only values that are empty; unset a value only if it is not in
+      `entered`. What is populated later was derived: `populated(self) - entered`.
     - `self.m_cache['entered'] = entered` keeps the set for code that runs later, e.g.
       to copy only entered values. `m_cache` is not saved; a deep copy keeps it.
 
@@ -78,10 +81,50 @@ def populated(section) -> set[str]:
     return quantities | sub_sections
 
 
-def missing(section, *names: str) -> list[str]:
+def molar_mass_of(pure_substance, logger=None):
     """
-    The named quantities of `section` that have no value now, in the given order.
+    The molar mass of a `PureSubstanceSection`: its `molar_mass` (PubChem molecular
+    weight, natural isotope abundance), else its `molecular_mass` (PubChem exact mass,
+    most abundant isotopes) times the Avogadro constant, else `None`.
+    """
+    from nomad.units import ureg
 
-    For `match`: `match missing(self, 'mass', 'volume'): case ['mass']: ...`
+    if pure_substance.molar_mass is not None:
+        return pure_substance.molar_mass
+    if pure_substance.molecular_mass is None:
+        return None
+    if logger:
+        logger.info(
+            f'No molar mass known for "{pure_substance.name}"; using its molecular '
+            'mass (most abundant isotopes) times the Avogadro constant.'
+        )
+    return (pure_substance.molecular_mass * ureg.N_A).to('g / mol')
+
+
+def legacy_molar_mass_if_used_up_to_v1_0_7(component, logger=None):
     """
-    return [name for name in names if getattr(section, name) is None]
+    Versions up to 1.0.7 derived `amount_of_substance` from `mass` with the exact mass
+    (`pure_substance.molecular_mass` times the Avogadro constant). If the stored values
+    of `component` match it, that molar mass is returned, so that they are not
+    reported as a contradiction. `None` otherwise.
+    """
+    import numpy as np
+    from nomad.units import ureg
+
+    substance = component.pure_substance
+    if None in (component.mass, component.amount_of_substance, substance):
+        return None
+    if substance.molecular_mass is None:
+        return None
+    molar_mass = (substance.molecular_mass * ureg.N_A).to('g / mol')
+    if not np.isclose(
+        component.amount_of_substance, component.mass / molar_mass, rtol=RTOL, atol=0
+    ):
+        return None
+    if logger:
+        logger.info(
+            f'The amount of substance of "{component.name}" was derived by version '
+            '1.0.7 or earlier from the exact mass (most abundant isotopes); that molar '
+            'mass is used for this component.'
+        )
+    return molar_mass
