@@ -32,12 +32,18 @@ from nomad.metainfo import (
 )
 
 from nomad_material_processing import relations
-from nomad_material_processing.relations import quantities_of, relation, total
+from nomad_material_processing.relations import (
+    NotComputable,
+    quantities_of,
+    relation,
+    total,
+)
 from nomad_material_processing.solution.utils import (
     create_archive,
     create_unique_filename,
 )
 from nomad_material_processing.utils import (
+    RTOL,
     legacy_molar_mass_if_used_up_to_v1_0_7,
     molar_mass_of,
     populated,
@@ -416,18 +422,71 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
         """b = n / Σ m_solvents"""
         match solve_for:
             case 'molality':
-                return self.amount_of_substance / self.m_parent.solvent_mass()
+                return self.amount_of_substance / total(
+                    s.mass for s in self.m_parent.solvents
+                )
             case 'amount_of_substance':
-                return self.molality * self.m_parent.solvent_mass()
+                return self.molality * total(s.mass for s in self.m_parent.solvents)
 
     @relation('amount_per_solvent_volume', 'amount_of_substance', group='in solution')
     def r6(self, solve_for):
         """n / Σ V_solvents"""
         match solve_for:
             case 'amount_per_solvent_volume':
-                return self.amount_of_substance / self.m_parent.solvent_volume()
+                return self.amount_of_substance / total(
+                    s.volume for s in self.m_parent.solvents
+                )
             case 'amount_of_substance':
-                return self.amount_per_solvent_volume * self.m_parent.solvent_volume()
+                return self.amount_per_solvent_volume * total(
+                    s.volume for s in self.m_parent.solvents
+                )
+
+    @relation('mole_fraction', 'amount_of_substance', group='in solution')
+    def r7(self, solve_for):
+        """x = n / Σ n"""
+        match solve_for:
+            case 'mole_fraction':
+                return self.part_of_total('amount_of_substance')
+            case 'amount_of_substance':
+                return self.value_for_part(self.mole_fraction, 'amount_of_substance')
+
+    @relation('mass_fraction', 'mass', group='in solution')
+    def r8(self, solve_for):
+        """w = m / Σ m"""
+        match solve_for:
+            case 'mass_fraction':
+                return self.part_of_total('mass')
+            case 'mass':
+                return self.value_for_part(self.mass_fraction, 'mass')
+
+    @relation('volume_fraction', 'volume', group='in solution')
+    def r9(self, solve_for):
+        """φ = V / Σ V (volumes before mixing)"""
+        match solve_for:
+            case 'volume_fraction':
+                return self.part_of_total('volume')
+            case 'volume':
+                return self.value_for_part(self.volume_fraction, 'volume')
+
+    def part_of_total(self, name: str) -> float:
+        """The value of `name` divided by its sum over all solvents and solutes."""
+        entries = self.m_parent.solvents + self.m_parent.solutes
+        return (
+            (getattr(self, name) / total(getattr(e, name) for e in entries))
+            .to('')
+            .magnitude
+        )
+
+    def value_for_part(self, part: float, name: str):
+        """
+        The value of `name` that is the fraction `part` of its sum over all solvents
+        and solutes: part / (1 - part) times the sum over the others.
+        """
+        if part is not None and not 0 <= part < 1:
+            raise NotComputable
+        entries = self.m_parent.solvents + self.m_parent.solutes
+        others = [getattr(e, name) for e in entries if e is not self]
+        return part / (1 - part) * total(others)
 
     def clear_values_in_solution(self) -> None:
         """
@@ -694,29 +753,27 @@ class Solution(CompositeSystem, EntryData):
         except TypeError:
             self.calculated_volume = None
 
-    def solvent_mass(self):
-        """The sum of the masses of the solvents before mixing."""
-        return total(solvent.mass for solvent in self.solvents)
-
-    def solvent_volume(self):
-        """The sum of the volumes of the solvents before mixing."""
-        return total(solvent.volume for solvent in self.solvents)
-
-    @staticmethod
-    def portion_of(component: SolutionComponent, fraction: float) -> SolutionComponent:
+    def close_fractions(self, logger: 'BoundLogger') -> None:
         """
-        A copy of a solvent or solute of a referenced solution, scaled to the part of
-        that solution that is used.
+        Mole, mass and volume fractions each add up to 1 over the solvents and solutes.
+        If one fraction of a kind is missing, it is set to 1 minus the others; if they
+        do not add up to 1, a warning is logged.
         """
-        portion = component.m_copy(deep=True)
-        for name in ['mass', 'volume', 'amount_of_substance']:
-            value = getattr(portion, name)
-            if value is not None:
-                setattr(portion, name, value * fraction)
-        portion.clear_values_in_solution()
-        return portion
+        entries = self.solvents + self.solutes
+        for name in ['mole_fraction', 'mass_fraction', 'volume_fraction']:
+            missing = [entry for entry in entries if getattr(entry, name) is None]
+            known = sum(
+                getattr(entry, name) for entry in entries if entry not in missing
+            )
+            if len(missing) == 1 and known <= 1:
+                setattr(missing[0], name, 1 - known)
+            elif (not missing and abs(known - 1) > RTOL) or known > 1 + RTOL:
+                logger.warning(
+                    f'The entered {name.replace("_", " ")}s of "{self.name}" add up '
+                    f'to {known:.4g}, not 1.'
+                )
 
-    def normalize(self, archive: 'EntryArchive', logger: 'BoundLogger') -> None:  # noqa: PLR0912
+    def normalize(self, archive: 'EntryArchive', logger: 'BoundLogger') -> None:
         """
         Derives the missing values of mass, `measured_volume` and density of the
         solution; entered values are never changed. Calculates the volume before
@@ -750,21 +807,16 @@ class Solution(CompositeSystem, EntryData):
         # 2. The substances in the solution: every component, and the solvents and
         # solutes of referenced solutions scaled to the part used. All or nothing.
         for component in self.components:
-            if isinstance(component, SolutionComponent):
+            if isinstance(component, SolutionComponentReference):
+                entries = component.substances_used()
+            else:
                 component.calculate_molar_concentration(volume, logger)
-                if component.component_role == 'Solvent':
-                    self.solvents.append(component.m_copy(deep=True))
-                elif component.component_role == 'Solute':
-                    self.solutes.append(component.m_copy(deep=True))
-            elif (
-                isinstance(component, SolutionComponentReference)
-                and component.fraction_used is not None
-            ):
-                fraction = component.fraction_used
-                for solvent in component.system.solvents:
-                    self.solvents.append(self.portion_of(solvent, fraction))
-                for solute in component.system.solutes:
-                    self.solutes.append(self.portion_of(solute, fraction))
+                entries = [component.m_copy(deep=True)]
+            for entry in entries:
+                if entry.component_role == 'Solvent':
+                    self.solvents.append(entry)
+                else:
+                    self.solutes.append(entry)
 
         unknown = [
             component.name
@@ -780,15 +832,18 @@ class Solution(CompositeSystem, EntryData):
             )
             self.solvents, self.solutes = [], []
 
-        # 3. One entry per substance, then its concentrations in this solution.
+        # 3. One entry per substance, then its concentrations and fractions.
         self.solvents = self.combine_components(self.solvents, logger)
         self.solutes = self.combine_components(self.solutes, logger)
 
-        for component in self.solvents + self.solutes:
-            component.calculate_molar_concentration(volume, logger)
-            relations.derive_values(
-                component, populated(component), logger, group='in solution'
-            )
+        entries = self.solvents + self.solutes
+        for entry in entries:
+            entry.calculate_molar_concentration(volume, logger)
+        entered_in_solution = [populated(entry) for entry in entries]
+        self.close_fractions(logger)
+        relations.derive_values_together(
+            entries, entered_in_solution, logger, group='in solution'
+        )
 
         # TODO check if the elemental_composition is adjusted based on the volume used
         # of the starter solutions
@@ -857,10 +912,10 @@ class SolutionComponentReference(SystemComponent, BaseSolutionComponent):
         type=float,
         description="""
         The part of the referenced solution that is used, from 0 to 1. Derived from
-        the mass of the portion and the mass of the referenced solution, or from the
-        volume of the portion and the measured volume of the referenced solution
-        (`measured_volume`; the volume before mixing, `calculated_volume`, is not
-        used).
+        the mass of the portion and the mass of the referenced solution. A volume of
+        the portion is converted to its mass with the density of the referenced
+        solution, which follows from its mass and `measured_volume` (the volume
+        before mixing, `calculated_volume`, is not used).
 
         Pouring or pipetting a solution into another vessel never transfers all of
         it: enter the measured mass or volume of the portion rather than 1. If the
@@ -894,14 +949,23 @@ class SolutionComponentReference(SystemComponent, BaseSolutionComponent):
             case 'fraction_used':
                 return (self.mass / self.system.mass).to('').magnitude
 
-    @relation('volume', 'fraction_used')
-    def r3(self, solve_for):
-        """V = f · V_solution (V_solution: measured volume)"""
-        match solve_for:
-            case 'volume':
-                return self.fraction_used * self.system.measured_volume
-            case 'fraction_used':
-                return (self.volume / self.system.measured_volume).to('').magnitude
+    def substances_used(self) -> list[SolutionComponent]:
+        """
+        Copies of the solvents and solutes of the referenced solution, scaled to the
+        part of it that is used; empty if that part is not known.
+        """
+        if self.fraction_used is None:
+            return []
+        copies = []
+        for entry in self.system.solvents + self.system.solutes:
+            copy = entry.m_copy(deep=True)
+            for name in ['mass', 'volume', 'amount_of_substance']:
+                value = getattr(copy, name)
+                if value is not None:
+                    setattr(copy, name, value * self.fraction_used)
+            copy.clear_values_in_solution()
+            copies.append(copy)
+        return copies
 
     def normalize(self, archive: 'EntryArchive', logger: 'BoundLogger') -> None:
         """
