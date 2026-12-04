@@ -3,7 +3,11 @@ from nomad.client import normalize_all, parse
 from nomad.units import ureg
 from structlog.testing import capture_logs
 
-from nomad_material_processing.solution.general import Solution, SolutionComponent
+from nomad_material_processing.solution.general import (
+    Solution,
+    SolutionComponent,
+    SolutionComponentReference,
+)
 from nomad_material_processing.utils import populated
 
 # The quantities the relations connect. `populated(section) & QUANTITIES` is the set
@@ -220,3 +224,77 @@ def test_values_saved_by_version_1_0_7_or_earlier_are_accepted(mock_pubchem):
         for entry in logs
         if 'version 1.0.7 or earlier' in entry['event']
     ] == ['info'] * 4
+
+
+def salt_water(**entered):
+    """500 g of water and 10 g of sodium chloride, weighed."""
+    stock, _ = normalized_with_logs(
+        Solution(
+            name='Salt water',
+            components=[
+                SolutionComponent(substance_name='Water', mass=500 * ureg('g')),
+                SolutionComponent(
+                    substance_name='Sodium Chloride',
+                    mass=10 * ureg('g'),
+                    component_role='Solute',
+                ),
+            ],
+            **entered,
+        )
+    )
+    return stock
+
+
+@pytest.mark.parametrize(
+    'stock, portion, expected_salt',
+    [
+        ({}, {'mass': 102 * ureg('g')}, 2 * ureg('g')),
+        (
+            {'measured_volume': 500 * ureg('mL')},
+            {'volume': 100 * ureg('mL')},
+            2 * ureg('g'),
+        ),
+        ({}, {'fraction_used': 1}, 10 * ureg('g')),
+        ({}, {'volume': 100 * ureg('mL')}, None),
+        ({}, {}, None),
+    ],
+    ids=[
+        'weighed portion',
+        'pipetted portion, measured volume of the stock',
+        'added to in its vessel',
+        'pipetted portion, volume of the stock not measured',
+        'nothing entered',
+    ],
+)
+def test_salt_taken_over_from_a_stock_solution(
+    mock_pubchem, stock, portion, expected_salt
+):
+    result, _ = normalized_with_logs(
+        Solution(
+            components=[
+                SolutionComponentReference(system=salt_water(**stock), **portion)
+            ]
+        )
+    )
+
+    if expected_salt is None:
+        assert result.solutes == []
+    else:
+        assert result.solutes[0].mass.to('g').magnitude == pytest.approx(
+            expected_salt.to('g').magnitude
+        )
+
+
+def test_portion_larger_than_the_solution_is_kept_with_a_warning(mock_pubchem):
+    stock = salt_water(measured_volume=500 * ureg('mL'))
+    result, logs = normalized_with_logs(
+        Solution(
+            components=[
+                SolutionComponentReference(system=stock, volume=600 * ureg('mL'))
+            ]
+        )
+    )
+
+    assert result.components[0].volume.to('mL').magnitude == pytest.approx(600)
+    warnings = [entry['event'] for entry in logs if entry['log_level'] == 'warning']
+    assert any('than the solution contains' in warning for warning in warnings)
