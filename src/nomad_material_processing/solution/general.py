@@ -615,7 +615,11 @@ class Solution(CompositeSystem, EntryData):
         self.calculated_volume = ureg.Quantity(0, 'milliliter')
         for component in self.components:
             if not component.volume:
-                if component.component_role == 'Solvent' and logger:
+                if (
+                    isinstance(component, SolutionComponent)
+                    and component.component_role == 'Solvent'
+                    and logger
+                ):
                     logger.warning(
                         f'The volume of the solvent component "{component.name}" is '
                         'missing.'
@@ -660,18 +664,10 @@ class Solution(CompositeSystem, EntryData):
                 elif component.component_role == 'Solute':
                     self.solutes.append(component.m_copy(deep=True))
             elif isinstance(component, SolutionComponentReference):
-                # add solutes and solvents from the solution
-                # while taking the volume used into account
-                if component.system:
-                    scaler = 1
-                    if component.volume:
-                        # update scaler based on the volume used
-                        total_available_volume = component.system.calculated_volume
-                        if component.system.measured_volume:
-                            total_available_volume = component.system.measured_volume
-                        if total_available_volume:
-                            scaler = component.volume / total_available_volume
-
+                # solvents and solutes of the referenced solution, scaled to the
+                # part of it that is used
+                if component.fraction_used is not None:
+                    scaler = component.fraction_used
                     if component.system.solvents:
                         for solvent in component.system.solvents:
                             self.solvents.append(solvent.m_copy(deep=True))
@@ -690,6 +686,20 @@ class Solution(CompositeSystem, EntryData):
                                 self.solutes[-1].mass *= scaler
                             if self.solutes[-1].amount_of_substance:
                                 self.solutes[-1].amount_of_substance *= scaler
+
+        unknown = [
+            component.name
+            for component in self.components
+            if isinstance(component, SolutionComponentReference)
+            and component.fraction_used is None
+        ]
+        if unknown:
+            logger.warning(
+                f'The part used of {", ".join(f"{name!r}" for name in unknown)} is '
+                'not known: enter the mass or volume of the portion. Solvents, '
+                'solutes, mass and density of the solution are not derived.'
+            )
+            self.solvents, self.solutes = [], []
 
         self.solvents = self.combine_components(self.solvents, logger)
         self.solutes = self.combine_components(self.solutes, logger)
@@ -744,6 +754,7 @@ class SolutionComponentReference(SystemComponent, BaseSolutionComponent):
                     'system',
                     'volume',
                     'mass',
+                    'fraction_used',
                 ],
                 visible=Filter(
                     exclude=[
@@ -760,41 +771,86 @@ class SolutionComponentReference(SystemComponent, BaseSolutionComponent):
     )
     mass = Quantity(
         type=float,
-        description='The mass of the solution used.',
+        description="""
+        The mass of the portion of the referenced solution that is used. Entered
+        (weighed), or derived from its volume and the density of the referenced
+        solution, or from `fraction_used` and the mass of the referenced solution.
+        """,
         a_eln=ELNAnnotation(
             defaultDisplayUnit='gram',
             minValue=0,
         ),
         unit='kilogram',
     )
+    fraction_used = Quantity(
+        type=float,
+        description="""
+        The part of the referenced solution that is used, from 0 to 1. Derived from
+        the mass of the portion and the mass of the referenced solution, or from the
+        volume of the portion and the measured volume of the referenced solution
+        (`measured_volume`; the volume before mixing, `calculated_volume`, is not
+        used).
+
+        Pouring or pipetting a solution into another vessel never transfers all of
+        it: enter the measured mass or volume of the portion rather than 1. If the
+        other components were added to the referenced solution in its own vessel,
+        nothing is lost: enter 1.
+
+        Without it, the solvents and solutes of the new solution are not derived.
+        """,
+        a_eln=ELNAnnotation(
+            component='NumberEditQuantity',
+            minValue=0,
+            maxValue=1,
+        ),
+    )
+
+    @relation('mass', 'volume')
+    def r1(self, solve_for):
+        """m = ρ · V (ρ: density of the referenced solution)"""
+        match solve_for:
+            case 'mass':
+                return self.system.density * self.volume
+            case 'volume':
+                return self.mass / self.system.density
+
+    @relation('mass', 'fraction_used')
+    def r2(self, solve_for):
+        """m = f · m_solution"""
+        match solve_for:
+            case 'mass':
+                return self.fraction_used * self.system.mass
+            case 'fraction_used':
+                return (self.mass / self.system.mass).to('').magnitude
+
+    @relation('volume', 'fraction_used')
+    def r3(self, solve_for):
+        """V = f · V_solution (V_solution: measured volume)"""
+        match solve_for:
+            case 'volume':
+                return self.fraction_used * self.system.measured_volume
+            case 'fraction_used':
+                return (self.volume / self.system.measured_volume).to('').magnitude
 
     def normalize(self, archive: 'EntryArchive', logger: 'BoundLogger') -> None:
         """
-        Normalize method for the `SolutionComponentReference` section. Sets the name and
-        volume of the component solution based on the reference.
+        Takes the name of the referenced solution if none is given and derives the
+        missing mass, volume and `fraction_used` from the referenced solution.
+        Entered values are never changed.
 
         Args:
             archive (EntryArchive): A NOMAD archive.
             logger (BoundLogger): A structlog logger.
         """
+        entered = populated(self)
         if self.system:
             if not self.name:
                 self.name = self.system.name
-            available_volume = self.system.calculated_volume
-            if self.system.measured_volume:
-                available_volume = self.system.measured_volume
-            if not self.volume:
-                # assume entire volume of the solution is used
-                self.volume = available_volume
-            elif self.volume > available_volume:
+            relations.derive_values(self, entered, logger)
+            if self.fraction_used is not None and self.fraction_used > 1:
                 logger.warning(
-                    f'The volume used for the "{self.name}" is greater than the '
-                    'available volume of the solution. Setting it to the available '
-                    'volume.'
+                    f'More of "{self.name}" is used than the solution contains.'
                 )
-                self.volume = available_volume
-            if self.system.density:
-                self.mass = self.system.density * self.volume
         super().normalize(archive, logger)
 
 
