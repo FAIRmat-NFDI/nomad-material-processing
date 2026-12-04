@@ -106,7 +106,7 @@ def legacy_molar_mass_if_used_up_to_v1_0_7(component, logger=None):
     Versions up to 1.0.7 derived `amount_of_substance` from `mass` with the exact mass
     (`pure_substance.molecular_mass` times the Avogadro constant). If the stored values
     of `component` match it, that molar mass is returned, so that they are not
-    reported as a contradiction. `None` otherwise.
+    reported as values that do not agree. `None` otherwise.
     """
     import numpy as np
     from nomad.units import ureg

@@ -186,7 +186,7 @@ def test_molar_mass_sources(
                 'density': X['density'],
                 'molar_mass': X['molar_mass'],
             },
-            'contradict',
+            'do not agree',
         ),
         (
             {
@@ -194,7 +194,7 @@ def test_molar_mass_sources(
                 'amount_of_substance': 12 * ureg('mmol'),
                 'molar_mass': X['molar_mass'],
             },
-            'contradict',
+            'do not agree',
         ),
         ({'mass': X['mass']}, 'molecular mass is missing'),
     ],
@@ -217,7 +217,7 @@ def test_values_saved_by_version_1_0_7_or_earlier_are_accepted(mock_pubchem):
     salt = archive.data.components[1]
     assert salt.mass.to('g').magnitude == pytest.approx(10)
     assert salt.amount_of_substance.to('mol').magnitude == pytest.approx(0.172537)
-    assert [entry for entry in logs if 'contradict' in entry['event']] == []
+    assert [entry for entry in logs if 'do not agree' in entry['event']] == []
     # Water and sodium chloride, each in `components` and in `solvents` or `solutes`.
     assert [
         entry['log_level']
@@ -298,3 +298,86 @@ def test_portion_larger_than_the_solution_is_kept_with_a_warning(mock_pubchem):
     assert result.components[0].volume.to('mL').magnitude == pytest.approx(600)
     warnings = [entry['event'] for entry in logs if entry['log_level'] == 'warning']
     assert any('than the solution contains' in warning for warning in warnings)
+
+
+def lead_iodide_in_dmf(lead_iodide=None, **entered):
+    """1 mL of DMF (0.944 g/mL) and 461 mg of lead iodide: 1.405 g of solution."""
+    if lead_iodide is None:
+        lead_iodide = {'mass': 461 * ureg('mg')}
+    return Solution(
+        name='Lead iodide in DMF',
+        components=[
+            SolutionComponent(
+                substance_name='N,N-Dimethylformamide',
+                volume=1 * ureg('mL'),
+                density=0.944 * ureg('g/mL'),
+            ),
+            SolutionComponent(
+                substance_name='Lead Iodide', component_role='Solute', **lead_iodide
+            ),
+        ],
+        **entered,
+    )
+
+
+@pytest.mark.parametrize(
+    'entered, expected',
+    [
+        (
+            {},
+            {'mass': 1.405 * ureg('g'), 'measured_volume': None, 'density': None},
+        ),
+        (
+            {'density': 1.307 * ureg('g/mL')},
+            {'mass': 1.405 * ureg('g'), 'measured_volume': 1.075 * ureg('mL')},
+        ),
+        (
+            {'measured_volume': 1.075 * ureg('mL')},
+            {'mass': 1.405 * ureg('g'), 'density': 1.307 * ureg('g/mL')},
+        ),
+        (
+            {'lead_iodide': {}},
+            {'mass': None},
+        ),
+    ],
+    ids=[
+        'components only',
+        'density entered',
+        'volume entered',
+        'component without mass',
+    ],
+)
+def test_mass_volume_and_density_of_a_solution(mock_pubchem, entered, expected):
+    result, _ = normalized_with_logs(lead_iodide_in_dmf(**entered))
+
+    for name, value in expected.items():
+        if value is None:
+            assert getattr(result, name) is None, name
+        else:
+            assert getattr(result, name).to(value.units).magnitude == pytest.approx(
+                value.magnitude, rel=1e-3
+            ), name
+
+
+def test_disagreeing_values_of_a_solution_are_kept_with_a_warning(mock_pubchem):
+    # 1.307 g/mL · 1.2 mL = 1.568 g, but the components weigh 1.405 g.
+    result, logs = normalized_with_logs(
+        lead_iodide_in_dmf(
+            measured_volume=1.2 * ureg('mL'), density=1.307 * ureg('g/mL')
+        )
+    )
+
+    assert result.mass is None
+    assert result.measured_volume.to('mL').magnitude == pytest.approx(1.2)
+    assert result.density.to('g/mL').magnitude == pytest.approx(1.307)
+    warnings = [entry['event'] for entry in logs if entry['log_level'] == 'warning']
+    assert [warning for warning in warnings if 'do not agree' in warning] != []
+
+
+def test_component_without_mass_is_reported_once(mock_pubchem):
+    _, logs = normalized_with_logs(lead_iodide_in_dmf(lead_iodide={}))
+
+    warnings = [entry['event'] for entry in logs if entry['log_level'] == 'warning']
+    assert len(warnings) == 1
+    assert 'not listed in solutes' in warnings[0]
+    assert 'is not derived' in warnings[0]

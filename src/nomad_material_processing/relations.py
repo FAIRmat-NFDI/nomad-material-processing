@@ -41,14 +41,13 @@ A value whose inputs are not all known yet cannot be computed (Python raises a
 
 - It sets a quantity only if it is empty and a relation can compute it. Entered values
   are never overwritten.
-- It then checks every relation whose values are all known. If one does not hold,
-  the entered values contradict each other: every value it derived is unset again
-  and a warning is logged. Entered values are never changed.
+- It then checks every relation whose values are all known. If one does not hold
+  within `RTOL`, the entered values do not agree: every value it derived is unset
+  again and a warning gives the difference, so that the user can tell measurement
+  scatter from a wrong value. Entered values are never changed.
 """
 
 from typing import TYPE_CHECKING
-
-import numpy as np
 
 from nomad_material_processing.utils import RTOL
 
@@ -64,6 +63,17 @@ def relation(*quantities: str):
         return method
 
     return mark
+
+
+def total(values):
+    """
+    The sum of `values`. Like any other value with a missing input, it cannot be
+    computed (`TypeError`) if a value is missing or there is none.
+    """
+    values = list(values)
+    if not values or any(value is None for value in values):
+        raise TypeError('A value of the sum is missing.')
+    return sum(values[1:], values[0])
 
 
 def relations_of(section) -> list:
@@ -87,11 +97,19 @@ def solve(section, method, solve_for):
     return value
 
 
+def relative_difference(value, expected) -> float:
+    """|value / expected - 1|, as a plain number."""
+    ratio = value / expected
+    if hasattr(ratio, 'to'):
+        ratio = ratio.to('').magnitude
+    return abs(ratio - 1)
+
+
 def apply(section, method, report=None) -> bool:
     """
     Sets the first empty quantity of `method` that it can compute, and returns whether
     it did. If all quantities are known and `report` is given, checks the relation
-    instead and calls `report(method)` if it does not hold.
+    instead and calls `report(method, difference)` if it does not hold.
     """
     empty = [name for name in method.quantities if getattr(section, name) is None]
     for name in empty:
@@ -102,18 +120,18 @@ def apply(section, method, report=None) -> bool:
     if report and not empty:
         name = method.quantities[0]
         value = solve(section, method, name)
-        if value is not None and not np.isclose(
-            getattr(section, name), value, rtol=RTOL, atol=0
-        ):
-            report(method)
+        if value is not None:
+            difference = relative_difference(getattr(section, name), value)
+            if difference > RTOL:
+                report(method, difference)
     return False
 
 
 def derive_values(section, entered: set[str], logger: 'BoundLogger' = None) -> bool:
     """
     Fills in the empty quantities of `section` that its relations can compute, until
-    nothing changes. Then checks all relations once. If the entered values contradict
-    each other, every derived value is unset again and a warning is logged.
+    nothing changes. Then checks all relations once. If the entered values do not
+    agree, every derived value is unset again and a warning is logged.
 
     Returns:
         bool: Whether the entered values are consistent.
@@ -127,7 +145,7 @@ def derive_values(section, entered: set[str], logger: 'BoundLogger' = None) -> b
         pass
 
     conflicts = []
-    run(conflicts.append)
+    run(lambda method, difference: conflicts.append((method, difference)))
     if not conflicts:
         return True
 
@@ -135,12 +153,15 @@ def derive_values(section, entered: set[str], logger: 'BoundLogger' = None) -> b
     for name in quantities - entered:
         setattr(section, name, None)
     if logger:
-        equations = ', '.join(method.__doc__ for method in conflicts)
+        equations = ', '.join(
+            f'{method.__doc__} is off by {difference * 100:.2g} %'
+            for method, difference in conflicts
+        )
         values = ', '.join(
             f'{name}={getattr(section, name)}' for name in sorted(entered & quantities)
         )
         logger.warning(
-            f'The entered values of "{section.name}" contradict each other '
+            f'The entered values of "{section.name}" do not agree exactly '
             f'({equations}): {values}. No values were derived.'
         )
     return False
