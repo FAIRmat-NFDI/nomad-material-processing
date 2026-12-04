@@ -1,0 +1,111 @@
+# A solution as the classic NOMAD GUI saves it after processing with earlier
+# versions of this plugin: derived values such as amount_of_substance (from the
+# exact mass), solvents and solutes are part of the raw file.
+data:
+  m_def: nomad_material_processing.solution.Solution
+  name: Salt water
+  datetime: '2026-12-04T09:46:33.995564+00:00'
+  density: 1.02
+  mass: 0.51
+  calculated_volume: 0.5
+  elemental_composition:
+  - element: H
+    atomic_fraction: 0.6639377399937634
+    mass_fraction: 0.10971249448988589
+  - element: O
+    atomic_fraction: 0.3319688699968817
+    mass_fraction: 0.8706796623728593
+  - element: Cl
+    atomic_fraction: 0.0020466950046774115
+    mass_fraction: 0.011894263919580043
+  - element: Na
+    atomic_fraction: 0.0020466950046774115
+    mass_fraction: 0.007713579217674856
+  components:
+  - m_def: nomad_material_processing.solution.general.SolutionComponent
+    name: Water
+    mass: 0.5
+    substance_name: Water
+    volume: 0.5
+    amount_of_substance: 27.761483827585625
+    density: 1.0
+    pure_substance:
+      name: Water
+      iupac_name: oxidane
+      molecular_formula: H2O
+      molecular_mass: 18.010564683
+      molar_mass: 18.015
+      monoisotopic_mass: 18.010564683
+      inchi: InChI=1S/H2O/h1H2
+      inchi_key: XLYOFNOQVPJJNP-UHFFFAOYSA-N
+      smile: O
+      cas_number: 7732-18-5
+      pub_chem_cid: 962
+      pub_chem_link: https://pubchem.ncbi.nlm.nih.gov/compound/962
+    molar_concentration:
+      calculated_concentration: 55.52296765517125
+  - m_def: nomad_material_processing.solution.general.SolutionComponent
+    name: Sodium chloride
+    mass: 0.01
+    substance_name: Sodium Chloride
+    component_role: Solute
+    amount_of_substance: 0.17253688335543563
+    pure_substance:
+      name: Sodium Chloride
+      iupac_name: sodium chloride
+      molecular_formula: ClNa
+      molecular_mass: 57.958622
+      molar_mass: 58.44
+      monoisotopic_mass: 57.958622
+      inchi: InChI=1S/ClH.Na/h1H;/q;+1/p-1
+      inchi_key: FAPWRFPIFSIZLT-UHFFFAOYSA-M
+      smile: '[Na+].[Cl-]'
+      cas_number: 7647-14-5
+      pub_chem_cid: 5234
+      pub_chem_link: https://pubchem.ncbi.nlm.nih.gov/compound/5234
+    molar_concentration:
+      calculated_concentration: 0.34507376671087125
+  solvents:
+  - name: Water
+    mass: 0.5
+    substance_name: Water
+    volume: 0.5
+    amount_of_substance: 27.761483827585625
+    density: 1.0
+    pure_substance:
+      name: Water
+      iupac_name: oxidane
+      molecular_formula: H2O
+      molecular_mass: 18.010564683
+      molar_mass: 18.015
+      monoisotopic_mass: 18.010564683
+      inchi: InChI=1S/H2O/h1H2
+      inchi_key: XLYOFNOQVPJJNP-UHFFFAOYSA-N
+      smile: O
+      cas_number: 7732-18-5
+      pub_chem_cid: 962
+      pub_chem_link: https://pubchem.ncbi.nlm.nih.gov/compound/962
+    molar_concentration:
+      calculated_concentration: 55.52296765517125
+  solutes:
+  - name: Sodium chloride
+    mass: 0.01
+    substance_name: Sodium Chloride
+    component_role: Solute
+    amount_of_substance: 0.17253688335543563
+    pure_substance:
+      name: Sodium Chloride
+      iupac_name: sodium chloride
+      molecular_formula: ClNa
+      molecular_mass: 57.958622
+      molar_mass: 58.44
+      monoisotopic_mass: 57.958622
+      inchi: InChI=1S/ClH.Na/h1H;/q;+1/p-1
+      inchi_key: FAPWRFPIFSIZLT-UHFFFAOYSA-M
+      smile: '[Na+].[Cl-]'
+      cas_number: 7647-14-5
+      pub_chem_cid: 5234
+      pub_chem_link: https://pubchem.ncbi.nlm.nih.gov/compound/5234
+    molar_concentration:
+      calculated_concentration: 0.34507376671087125
+

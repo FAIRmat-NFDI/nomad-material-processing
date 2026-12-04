@@ -1,0 +1,222 @@
+import pytest
+from nomad.client import normalize_all, parse
+from nomad.units import ureg
+from structlog.testing import capture_logs
+
+from nomad_material_processing.solution.general import Solution, SolutionComponent
+from nomad_material_processing.utils import populated
+
+# The quantities the relations connect. `populated(section) & QUANTITIES` is the set
+# of these that have a value, entered or derived; other fields with a value, such as
+# `name` or `pure_substance`, are left out.
+QUANTITIES = {'mass', 'volume', 'density', 'amount_of_substance', 'molar_mass'}
+
+# 1 mL of a substance with ρ = 0.8 g/mL and M = 80 g/mol weighs 800 mg and is 10 mmol.
+X = {
+    'mass': 800 * ureg('mg'),
+    'volume': 1 * ureg('mL'),
+    'density': 0.8 * ureg('g/mL'),
+    'amount_of_substance': 10 * ureg('mmol'),
+    'molar_mass': 80 * ureg('g/mol'),
+}
+
+
+def normalized_with_logs(data):
+    archive = parse('tests/data/test_solution.archive.yaml')[0]
+    archive.data = data
+    with capture_logs() as logs:
+        normalize_all(archive)
+    return archive.data, logs
+
+
+def create_component_X_with_given_input(entered, **kwargs):
+    return SolutionComponent(**kwargs, **{name: X[name] for name in entered})
+
+
+def expect_populated_from_inputs(known_afterwards, *entered):
+    """One test case for each of the `entered` sets that gives `known_afterwards`."""
+    return [pytest.param(e, known_afterwards, id=str(e)) for e in entered]
+
+
+@pytest.mark.parametrize(
+    'entered, expected',
+    [
+        *expect_populated_from_inputs(
+            {'mass', 'volume', 'density', 'amount_of_substance', 'molar_mass'},
+            {'volume', 'density', 'molar_mass'},
+            {'mass', 'density', 'molar_mass'},
+            {'mass', 'volume', 'molar_mass'},
+            {'amount_of_substance', 'density', 'molar_mass'},
+            {'amount_of_substance', 'volume', 'molar_mass'},
+        ),
+        *expect_populated_from_inputs(
+            {'mass', 'amount_of_substance', 'molar_mass'},
+            {'mass', 'molar_mass'},
+            {'amount_of_substance', 'molar_mass'},
+        ),
+        *expect_populated_from_inputs(
+            {'mass', 'volume', 'density'},
+            {'volume', 'density'},
+        ),
+        *expect_populated_from_inputs(
+            {'volume', 'molar_mass'},
+            {'volume', 'molar_mass'},
+        ),
+    ],
+)
+def test_derived_quantities_of_one_component(entered, expected):
+    result, _ = normalized_with_logs(
+        create_component_X_with_given_input(entered, name='X')
+    )
+
+    assert populated(result) & QUANTITIES == expected
+
+
+@pytest.mark.parametrize(
+    'entered, expected',
+    [
+        *expect_populated_from_inputs(
+            (
+                {'mass', 'volume', 'density', 'amount_of_substance', 'molar_mass'},
+                {'mass', 'amount_of_substance', 'molar_mass'},
+            ),
+            ({'volume', 'density', 'molar_mass'}, {'mass', 'molar_mass'}),
+            (
+                {'volume', 'density', 'molar_mass'},
+                {'amount_of_substance', 'molar_mass'},
+            ),
+        ),
+        *expect_populated_from_inputs(
+            (
+                {'mass', 'amount_of_substance', 'molar_mass'},
+                {'mass', 'amount_of_substance', 'molar_mass'},
+            ),
+            ({'mass', 'molar_mass'}, {'amount_of_substance', 'molar_mass'}),
+        ),
+    ],
+)
+def test_derived_quantities_of_two_components(mock_pubchem, entered, expected):
+    solvent, solute = entered
+    result, _ = normalized_with_logs(
+        Solution(
+            components=[
+                create_component_X_with_given_input(solvent, substance_name='Water'),
+                create_component_X_with_given_input(
+                    solute, substance_name='Lead Iodide', component_role='Solute'
+                ),
+            ]
+        )
+    )
+
+    assert (
+        populated(result.components[0]) & QUANTITIES,
+        populated(result.components[1]) & QUANTITIES,
+    ) == expected
+    assert (
+        populated(result.solvents[0]) & QUANTITIES,
+        populated(result.solutes[0]) & QUANTITIES,
+    ) == expected
+    assert result.mass is not None
+
+
+@pytest.mark.parametrize(
+    'entered, expected',
+    [
+        (
+            {'mass': 800 * ureg('mg'), 'volume': 1 * ureg('mL')},
+            {'density': 0.8 * ureg('g/mL'), 'amount_of_substance': 10 * ureg('mmol')},
+        ),
+        (
+            {'amount_of_substance': 10 * ureg('mmol'), 'density': 0.8 * ureg('g/mL')},
+            {'mass': 800 * ureg('mg'), 'volume': 1 * ureg('mL')},
+        ),
+    ],
+)
+def test_derived_values(entered, expected):
+    result, _ = normalized_with_logs(
+        SolutionComponent(name='X', molar_mass=80 * ureg('g/mol'), **entered)
+    )
+
+    for name, value in expected.items():
+        assert getattr(result, name).to(value.units).magnitude == pytest.approx(
+            value.magnitude
+        ), name
+
+
+@pytest.mark.parametrize(
+    'substance, entered_molar_mass, expected_molar_mass',
+    [
+        ('N,N-Dimethylformamide', None, 73.09 * ureg('g/mol')),
+        ('N,N-Dimethylformamide', 80 * ureg('g/mol'), 80 * ureg('g/mol')),
+        ('Water Without Molecular Weight', None, 18.0106 * ureg('g/mol')),
+    ],
+    ids=['PubChem molecular weight', 'entered', 'PubChem exact mass'],
+)
+def test_molar_mass_sources(
+    mock_pubchem, substance, entered_molar_mass, expected_molar_mass
+):
+    result, _ = normalized_with_logs(
+        SolutionComponent(
+            substance_name=substance,
+            molar_mass=entered_molar_mass,
+            mass=800 * ureg('mg'),
+        )
+    )
+
+    assert result.molar_mass.to('g/mol').magnitude == pytest.approx(
+        expected_molar_mass.to('g/mol').magnitude, rel=1e-4
+    )
+    expected_amount = 800 * ureg('mg') / expected_molar_mass
+    assert result.amount_of_substance.to('mmol').magnitude == pytest.approx(
+        expected_amount.to('mmol').magnitude, rel=1e-4
+    )
+
+
+@pytest.mark.parametrize(
+    'entered, expected_message',
+    [
+        (
+            {
+                'mass': 900 * ureg('mg'),
+                'volume': 1 * ureg('mL'),
+                'density': X['density'],
+                'molar_mass': X['molar_mass'],
+            },
+            'contradict',
+        ),
+        (
+            {
+                'mass': X['mass'],
+                'amount_of_substance': 12 * ureg('mmol'),
+                'molar_mass': X['molar_mass'],
+            },
+            'contradict',
+        ),
+        ({'mass': X['mass']}, 'molecular mass is missing'),
+    ],
+    ids=['m ≠ ρ · V', 'n ≠ m / M', 'no molar mass'],
+)
+def test_warnings(entered, expected_message):
+    result, logs = normalized_with_logs(SolutionComponent(name='X', **entered))
+
+    warnings = [entry['event'] for entry in logs if entry['log_level'] == 'warning']
+    assert len(warnings) == 1
+    assert expected_message in warnings[0]
+    assert populated(result) & QUANTITIES == set(entered)
+
+
+def test_values_saved_by_version_1_0_7_or_earlier_are_accepted(mock_pubchem):
+    archive = parse('tests/data/test_solution_legacy.archive.yaml')[0]
+    with capture_logs() as logs:
+        normalize_all(archive)
+
+    salt = archive.data.components[1]
+    assert salt.mass.to('g').magnitude == pytest.approx(10)
+    assert salt.amount_of_substance.to('mol').magnitude == pytest.approx(0.172537)
+    assert [entry for entry in logs if 'contradict' in entry['event']] == []
+    # Water and sodium chloride, each in `components` and in `solvents` or `solutes`.
+    assert [
+        entry['log_level']
+        for entry in logs
+        if 'version 1.0.7 or earlier' in entry['event']
+    ] == ['info'] * 4
