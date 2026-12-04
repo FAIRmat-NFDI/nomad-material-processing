@@ -40,6 +40,7 @@ def test_solution():
     salt = PubChemPureSubstanceSection(name='Sodium Chloride')
     starter_solution = Solution(
         name='Starter solution',
+        measured_volume=0.5 * ureg('l'),
         components=[
             SolutionComponent(
                 volume=0.50 * ureg('l'),
