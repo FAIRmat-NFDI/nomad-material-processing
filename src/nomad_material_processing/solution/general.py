@@ -32,9 +32,16 @@ from nomad.metainfo import (
 )
 from nomad.units import ureg
 
+from nomad_material_processing import relations
+from nomad_material_processing.relations import relation
 from nomad_material_processing.solution.utils import (
     create_archive,
     create_unique_filename,
+)
+from nomad_material_processing.utils import (
+    legacy_molar_mass_if_used_up_to_v1_0_7,
+    molar_mass_of,
+    populated,
 )
 
 if TYPE_CHECKING:
@@ -267,11 +274,11 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
         type=float,
         description="""
         Before mixing: the molar mass of the substance, used to convert between `mass`
-        and `amount_of_substance`. An entered value takes precedence. If none is
-        entered, `pure_substance.molar_mass` is used (PubChem molecular weight, natural
-        isotope abundance). If that is missing, `pure_substance.molecular_mass` (PubChem
-        exact mass of the most abundant isotopes) times the Avogadro constant is used.
-        A value taken from `pure_substance` is not written into this field.
+        and `amount_of_substance`. Entered, or taken from `pure_substance.molar_mass`
+        (PubChem molecular weight, natural isotope abundance). If that is missing,
+        `pure_substance.molecular_mass` (PubChem exact mass of the most abundant
+        isotopes) times the Avogadro constant is used. An entered value is never
+        replaced.
         """,
         a_eln=ELNAnnotation(
             component='NumberEditQuantity',
@@ -367,36 +374,25 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
     molar_concentration = SubSection(section_def=MolarConcentration)
     pure_substance = SubSection(section_def=PubChemPureSubstanceSection)
 
-    def _calculate_moles(self, logger: 'BoundLogger' = None) -> Quantity | None:
-        """
-        A private method to calculate the moles of a component in the solution.
+    @relation('mass', 'volume', 'density')
+    def r1(self, solve_for):
+        """m = ρ · V"""
+        match solve_for:
+            case 'mass':
+                return self.density * self.volume
+            case 'volume':
+                return self.mass / self.density
+            case 'density':
+                return self.mass / self.volume
 
-        Args:
-            component (SolutionComponent): The component to calculate the moles for.
-            logger (BoundLogger): A structlog logger.
-
-        Returns:
-            Union[Quantity, None]: The moles of the component in the solution.
-        """
-        if self.volume and self.density:
-            self.mass = self.volume * self.density
-
-        if not self.pure_substance.molecular_mass:
-            if logger:
-                logger.warning(
-                    f'Could not calculate moles of the "{self.name}" as molecular '
-                    'mass is missing.'
-                )
-            return
-        if not self.mass:
-            if logger:
-                logger.warning(
-                    f'Could not calculate moles of the "{self.name}" as mass is '
-                    'missing.'
-                )
-            return
-        moles = self.mass / (self.pure_substance.molecular_mass * ureg.N_A)
-        return moles.to_base_units()
+    @relation('amount_of_substance', 'mass')
+    def r2(self, solve_for):
+        """n = m / M"""
+        match solve_for:
+            case 'amount_of_substance':
+                return self.mass / self.molar_mass
+            case 'mass':
+                return self.amount_of_substance * self.molar_mass
 
     def calculate_molar_concentration(
         self, volume: Quantity, logger: 'BoundLogger' = None
@@ -425,23 +421,28 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
 
     def normalize(self, archive: 'EntryArchive', logger: 'BoundLogger') -> None:
         """
-        Normalize method for the `SolutionComponent` section. Sets the mass if volume
-        and density are provided.
+        Looks up the substance in PubChem if only its name is given and derives the
+        missing values of mass, volume, density and amount of substance. Entered
+        values are never changed.
 
         Args:
             archive (EntryArchive): A NOMAD archive.
             logger (BoundLogger): A structlog logger.
         """
+        entered = populated(self)
         if self.substance_name and self.pure_substance is None:
             self.pure_substance = PubChemPureSubstanceSection(name=self.substance_name)
             self.pure_substance.normalize(archive, logger)
-        if self.volume and self.density:
-            self.mass = self.volume * self.density
-        if self.mass and self.pure_substance and not self.amount_of_substance:
-            self.amount_of_substance = self._calculate_moles(logger)
-        if self.amount_of_substance and self.pure_substance and not self.mass:
-            self.mass = self.amount_of_substance * (
-                self.pure_substance.molecular_mass * ureg.N_A
+        if self.molar_mass is None and self.pure_substance is not None:
+            molar_mass = legacy_molar_mass_if_used_up_to_v1_0_7(self, logger)
+            if molar_mass is None:
+                molar_mass = molar_mass_of(self.pure_substance, logger)
+            self.molar_mass = molar_mass
+        relations.derive_values(self, entered, logger)
+        if self.molar_mass is None and self.mass and not self.amount_of_substance:
+            logger.warning(
+                f'Could not calculate moles of the "{self.name}" as molecular '
+                'mass is missing.'
             )
         super().normalize(archive, logger)
 
@@ -526,9 +527,9 @@ class Solution(CompositeSystem, EntryData):
     )
     measured_volume = Quantity(
         description="""
-        After mixing: the volume of the solution an operator would measure. Entered as measured, or derived from
-        `mass` and `density`. Used for `molarity` and `mass_concentration` of the
-        components.
+        After mixing: the volume of the solution an operator would measure. Entered as
+        measured, or derived from `mass` and `density`. Used for `molarity` and
+        `mass_concentration` of the components.
         """,
         type=float,
         aliases=['volume'],
