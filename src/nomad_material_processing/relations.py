@@ -16,11 +16,11 @@
 # limitations under the License.
 #
 """
-Relations between the quantities of a section, such as m = ρ · V, and how
-`normalize` uses them to fill in missing values.
+Equations between the quantities of a section, written once in the schema, from which
+`normalize` fills in the quantities that are missing.
 
-A relation is a method of the section, marked with `@relation` and the quantities the
-equation connects. It returns the value of the quantity `solve_for`:
+A relation is a method of the section, marked with `@relation` and the quantities it
+connects. It returns the value of the quantity `solve_for` and never writes:
 
     class SolutionComponent(...):
         @relation('mass', 'volume', 'density')
@@ -34,31 +34,42 @@ equation connects. It returns the value of the quantity `solve_for`:
                 case 'density':
                     return self.mass / self.volume
 
-`@relation(..., group='in solution')` puts a relation into a group. `derive_values`
-with a `group` applies only the relations of that group, without one all of them. This
-lets relations that need values computed later, for example by a parent section, be
-applied at that point.
+    def normalize(self, archive, logger):
+        entered = populated(self)
+        derive_values(self, entered, logger)
 
-A value whose inputs are not all known yet cannot be computed (Python raises a
-`TypeError` for `None * ...`). A relation raises `NotComputable` if its inputs allow
-no value, e.g. a fraction of 1 or more where a part of a total is computed.
+What a schema typically uses:
 
-`derive_values(section, entered, logger)` in `normalize` applies the relations:
+- `relation`: marks a method as a relation, optionally in a `group`.
+- `populated`: the quantities that have a value, to record what was entered.
+- `derive_values`: fills in what the relations of a section, or of several sections
+  that depend on each other, can compute, then checks them; see there.
+- `total`: a sum that is not computable while a term is missing.
+- `NotComputable`: raised by a relation whose inputs allow no value.
+- `quantities_of`: the quantities the relations of a section connect.
 
-- It sets a quantity only if it is empty and a relation can compute it. Entered values
-  are never overwritten.
-- It then checks every relation whose values are all known. If one does not hold
-  within `RTOL`, the entered values do not agree: every value it derived is unset
-  again and a warning gives the difference, so that the user can tell measurement
-  scatter from a wrong value. Entered values are never changed.
+An input that is `None` makes a relation not computable: Python raises a `TypeError`
+for `None * ...`, which is caught, so relations need no checks for missing values.
 """
 
 from typing import TYPE_CHECKING
 
-from nomad_material_processing.utils import RTOL, populated
+from nomad_material_processing.utils import RTOL
 
 if TYPE_CHECKING:
     from structlog.stdlib import BoundLogger
+
+__all__ = [
+    'NotComputable',
+    'derive_values',
+    'populated',
+    'quantities_of',
+    'relation',
+    'total',
+]
+
+
+# Writing relations
 
 
 class NotComputable(Exception):
@@ -68,7 +79,7 @@ class NotComputable(Exception):
 def relation(*quantities: str, group: str | None = None):
     """
     Marks a method of a section as a relation between the named quantities, optionally
-    in a `group`.
+    in a `group`, so that `derive_values` can apply relations of one group only.
     """
 
     def mark(method):
@@ -80,38 +91,72 @@ def relation(*quantities: str, group: str | None = None):
 
 
 def total(values):
-    """
-    The sum of `values`. Like any other value with a missing input, it cannot be
-    computed (`TypeError`) if a value is missing or there is none.
-    """
+    """The sum of `values`; not computable if a value is missing or there is none."""
     values = list(values)
     if not values or any(value is None for value in values):
         raise TypeError('A value of the sum is missing.')
     return sum(values[1:], values[0])
 
 
-def relations_of(section, group: str | None = None) -> list:
+# Inspecting sections
+
+
+def populated(section) -> set[str]:
     """
-    The relations defined in the class of `section` and its base classes, only those
-    of `group` if given.
+    Names of the quantities and subsections of `section` that have a value now,
+    including their aliases.
+
+    Quantities that only have their default, quantities that NOMAD computes on access
+    (`Quantity(derived=...)`) and empty subsection lists do not count. Used to keep
+    entered values apart from derived ones:
+
+    - `entered = populated(self)` as the first statement of `normalize()`, before
+      `super().normalize()` and before writing any value, then
+      `derive_values(self, entered, logger)`. What is populated later was derived:
+      `populated(self) - entered`.
+    - `self.m_cache['entered'] = entered` keeps the set for code that runs later, e.g.
+      to copy only entered values. `m_cache` is not saved; a deep copy keeps it.
+
+    Entered values are what the raw file contains. The new NOMAD GUI writes only user
+    edits into it; the classic GUI also writes derived values back, which then count
+    as entered.
     """
+    quantities = {
+        name
+        for quantity in section.m_def.all_quantities.values()
+        if quantity.derived is None and section.m_is_set(quantity)
+        for name in [quantity.name, *quantity.aliases]
+    }
+    sub_sections = {
+        name
+        for name, sub_section in section.m_def.all_sub_sections.items()
+        if section.m_sub_section_count(sub_section) > 0
+    }
+    return quantities | sub_sections
+
+
+def _relations_of(section, group: str | None = None) -> list:
+    """The relations of the class of `section` and its bases, of `group` if given."""
     found = {}
     for cls in reversed(type(section).__mro__):
         for name, attribute in vars(cls).items():
-            if hasattr(attribute, 'quantities') and callable(attribute):
+            if callable(attribute) and hasattr(attribute, 'quantities'):
                 found[name] = attribute
     return [method for method in found.values() if group in {None, method.group}]
 
 
 def quantities_of(section, group: str | None = None) -> set[str]:
-    """The quantities connected by the relations of `section`, see `relations_of`."""
+    """The quantities connected by the relations of `section`, of `group` if given."""
     return {
-        name for method in relations_of(section, group) for name in method.quantities
+        name for method in _relations_of(section, group) for name in method.quantities
     }
 
 
-def solve(section, method, solve_for):
-    """The value of `solve_for` from `method`, or `None` if it cannot be computed."""
+# Applying relations
+
+
+def _solve(section, method, solve_for):
+    """The value of `solve_for` from relation `method`, `None` if not computable."""
     try:
         value = method(section, solve_for)
     except (TypeError, ZeroDivisionError, NotComputable):
@@ -121,61 +166,48 @@ def solve(section, method, solve_for):
     return value
 
 
-def relative_difference(value, expected) -> float:
-    """|value / expected - 1|, as a plain number."""
+def _fill_one(section, method) -> bool:
+    """Sets the first empty quantity of `method` it can compute; whether it did."""
+    for name in method.quantities:
+        if getattr(section, name) is None:
+            value = _solve(section, method, name)
+            if value is not None:
+                setattr(section, name, value)
+                return True
+    return False
+
+
+def _difference(section, method) -> float:
+    """
+    How far the relation `method` is from holding, relative to the value it gives for
+    its first quantity; 0 unless all its quantities have a value.
+    """
+    if any(getattr(section, name) is None for name in method.quantities):
+        return 0.0
+    name = method.quantities[0]
+    value, expected = getattr(section, name), _solve(section, method, name)
+    if expected is None or value == expected:
+        return 0.0
+    if expected == 0:
+        return float('inf')
     ratio = value / expected
     if hasattr(ratio, 'to'):
         ratio = ratio.to('').magnitude
     return abs(ratio - 1)
 
 
-def apply(section, method, report=None) -> bool:
-    """
-    Sets the first empty quantity of `method` that it can compute, and returns whether
-    it did. If all quantities are known and `report` is given, checks the relation
-    instead and calls `report(method, difference)` if it does not hold.
-    """
-    empty = [name for name in method.quantities if getattr(section, name) is None]
-    for name in empty:
-        value = solve(section, method, name)
-        if value is not None:
-            setattr(section, name, value)
-            return True
-    if report and not empty:
-        name = method.quantities[0]
-        value = solve(section, method, name)
-        if value is not None:
-            difference = relative_difference(getattr(section, name), value)
-            if difference > RTOL:
-                report(method, difference)
-    return False
+def _derive_values_of_section(section, entered, logger, group) -> bool:
+    """`derive_values` for one section, in one go."""
+    methods = _relations_of(section, group)
 
-
-def derive_values(
-    section,
-    entered: set[str],
-    logger: 'BoundLogger' = None,
-    group: str | None = None,
-) -> bool:
-    """
-    Fills in the empty quantities of `section` that its relations (of `group`, if
-    given) can compute, until
-    nothing changes. Then checks all relations once. If the entered values do not
-    agree, every derived value is unset again and a warning is logged.
-
-    Returns:
-        bool: Whether the entered values are consistent.
-    """
-    methods = relations_of(section, group)
-
-    def run(report=None):
-        return [apply(section, method, report) for method in methods]
-
-    while any(run()):
+    while any(_fill_one(section, method) for method in methods):
         pass
 
-    conflicts = []
-    run(lambda method, difference: conflicts.append((method, difference)))
+    conflicts = [
+        (method, difference)
+        for method in methods
+        if (difference := _difference(section, method)) > RTOL
+    ]
     if not conflicts:
         return True
 
@@ -183,40 +215,58 @@ def derive_values(
     for name in quantities - entered:
         setattr(section, name, None)
     if logger:
+        label = getattr(section, 'name', None) or section.m_def.name
         equations = ', '.join(
-            f'{method.__doc__} is off by {difference * 100:.2g} %'
+            f'{method.__doc__ or method.__name__} is off by {difference * 100:.2g} %'
             for method, difference in conflicts
         )
         values = ', '.join(
             f'{name}={getattr(section, name)}' for name in sorted(entered & quantities)
         )
         logger.warning(
-            f'The entered values of "{section.name}" do not agree exactly '
+            f'The entered values of "{label}" do not agree exactly '
             f'({equations}): {values}. No values were derived.'
         )
     return False
 
 
-def derive_values_together(
-    sections: list,
-    entered: list[set[str]],
+def derive_values(
+    sections,
+    entered,
     logger: 'BoundLogger' = None,
     group: str | None = None,
-) -> None:
+) -> bool:
     """
-    `derive_values` for sections whose relations depend on each other's values, such
-    as fractions of a total: passes over all sections until none gains a value, then a
-    last pass that reports values that do not agree, once. `entered[i]` belongs to
-    `sections[i]`.
+    Applies the relations (of `group`, if given) of one section and its set of
+    entered names, or of a list of sections and a list of such sets, e.g. the
+    components of a solution, whose mole fractions read each other's amounts:
+
+    1. Sets every empty quantity that a relation can compute, until none can be set.
+       A quantity that has a value is never changed.
+    2. Checks each relation whose quantities all have a value, with the relative
+       tolerance `RTOL`. If one does not hold, every quantity of the section's
+       relations that is not in its entered set is unset, and one warning per section
+       names the equations and their relative differences.
+
+    Returns:
+        bool: Whether all relations hold.
     """
+    if hasattr(sections, 'm_def'):
+        sections, entered = [sections], [entered]
 
     def known():
         return [populated(section) for section in sections]
 
+    # A value derived in one section can be the input of another, so pass over all
+    # of them until none gains a value; log only in a last pass, so once.
     before = None
     while before != known():
         before = known()
         for section, entered_values in zip(sections, entered):
-            derive_values(section, entered_values, group=group)
-    for section, entered_values in zip(sections, entered):
-        derive_values(section, entered_values, logger, group)
+            _derive_values_of_section(section, entered_values, None, group)
+    return all(
+        [
+            _derive_values_of_section(section, entered_values, logger, group)
+            for section, entered_values in zip(sections, entered)
+        ]
+    )

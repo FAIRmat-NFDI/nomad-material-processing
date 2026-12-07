@@ -147,7 +147,7 @@ class Solution(CompositeSystem, EntryData):
     ph_value: float
     mass: float
     calculated_volume: float
-    measured_volume: float
+    measured_volume: float  # alias: volume
     density: float
     components: list[
         Union(
@@ -160,65 +160,134 @@ class Solution(CompositeSystem, EntryData):
     solution_storage: SolutionStorage
 ```
 
+##### Entered and derived values
+
+Whatever you enter is kept as entered. A missing value is derived only if it follows
+exactly from the entered ones, through the relations listed below (numbered as in the
+code, per section; see [Relations](relations.md) for how they work); otherwise it stays empty, and a warning says what is
+missing. If entered values do not agree with each other, for example a density that
+does not match the mass and volume, all of them are kept, nothing is derived from
+them, and a warning gives the relative difference, so that measurement scatter can be
+told apart from a wrong value.
+
+Every quantity states in its description whether it refers to a component
+_before mixing_ (as weighed or pipetted), to the _final solution_ (concentrations and
+fractions), or to the solution _after mixing_. Volumes are not additive:
+_calculated_volume_ is the sum of the component volumes before mixing, written only if
+every component has a volume; _measured_volume_ is the volume of the solution.
+Concentrations per volume of solution use _measured_volume_ only. It can be entered,
+or derived from _mass_ and an entered _density_. The _mass_ of the solution is the sum
+of the masses of all components, derived only if every component has a mass.
+
+| Relation of `Solution` | Equation |
+| --- | --- |
+| r1 | m = Σ m_i over all components |
+| r2 | m = ρ · V, with V = _measured_volume_ |
+
 !!! info
-    The _measured_volume_ field is user-defined. By default, the automation in
-    `Solution` uses _calculated_volume_, but if _measured_volume_ is provided, it will take
-    precedence. This is useful when the final solution volume differs from the sum of its
-    component volumes, and should be specified by the user.
+    NOMAD tells entered from derived values by what is stored in the raw file. The
+    current NOMAD GUI stores only what you edit. The classic GUI also stores the
+    derived values, which then count as entered: if you later change an input there,
+    a value derived from it does not follow, and a warning reports the disagreement.
+
+##### Components
 
 The _components_ sub-section, inherited from `CompositeSystem` and re-defined, is used to describe
-a list of components used in the solution. Each of them contributes to the _mass_ and
-_calculated_volume_ of the solution. The component can either nest a
-sub-section describing its composition, or can be another `Solution` entry connected
-via reference.
-These options are are handled by
-`SolutionComponent` and `SolutionComponentReference` sections respectively. 
+a list of components used in the solution. A component can either nest a
+sub-section describing its composition, or be another `Solution` entry connected
+via reference. These options are handled by `SolutionComponent` and
+`SolutionComponentReference` sections respectively.
 
-Let's take a closer look at each of them.
-
-__`SolutionComponent`__ extends `PureSubstanceComponent` with quantities:
-_component_role_, _mass_, _volume_, _density_, _amount_of_substance_ (in moles),
-and sub-section: _molar_concentration_.
-The _pure_substance_ sub-section inherited from `PureSubstanceComponent` specifies the
-chemical compound. This information along with the amount of the component and
-total volume of the solution is used to automatically determine the molar concentration of
-the component, populating the corresponding sub-section.
-
-If not provided, _amount_of_substance_ can be determined from _mass_ and 
-_pure_substance.molecular_mass_.
-On other hand, if _amount_of_substance_ is available, but _mass_ is missing, it can be 
-determined using _amount_of_substance_ and _pure_substance.molecular_mass_.
-_mass_ can also be determined if _volume_ and _density_ are available.
-
-Based on the _component_role_, the components are copied over to either
-`Solution.solvents` or `Solution.solutes`.
+__`SolutionComponent`__ extends `PureSubstanceComponent`. The _pure_substance_
+sub-section specifies the chemical compound and is looked up in PubChem from
+_substance_name_.
 
 ```py
 class SolutionComponent(PureSubstanceComponent):
     component_role: Enum('Solvent', 'Solute')
-    mass: float
+    # before mixing
     volume: float
     density: float
+    mass: float
+    molar_mass: float
     amount_of_substance: float
+    # in the final solution
+    molarity: float
+    mass_concentration: float
+    molality: float
+    amount_per_solvent_volume: float
+    mole_fraction: float
+    mass_fraction: float
+    volume_fraction: float
     molar_concentration: MolarConcentration
 ```
 
-__`SolutionComponentReference`__ makes a reference to another `Solution` entry and specifies
-the amount used. Based on this, _solutes_ and _solvents_ of the referenced solution are
-copied over to the first solution. Their mass and volume are adjusted based on the
-amount of the referenced solution used.
+The values before mixing are related by two relations of the group
+`before mixing`, applied when the component is normalized:
+
+| Relation of `SolutionComponent` | Equation |
+| --- | --- |
+| r1 | m = ρ · V |
+| r2 | n = m / M |
+
+The molar mass is
+entered, or taken from PubChem (molecular weight; if that is missing, the exact mass
+times the Avogadro constant). Amounts saved by version 1.0.7 or earlier, which were
+derived from the exact mass, are accepted with an info message.
+
+The values in the final solution are derived per substance by the relations of the
+group `in solution`, applied by `Solution` once its totals are known:
+
+| Relation of `SolutionComponent` | Quantity | Equation |
+| --- | --- | --- |
+| r3 | _molarity_ | c = n / V of the solution (_measured_volume_) |
+| r4 | _mass_concentration_ | γ = m / V of the solution |
+| r5 | _molality_ | b = n / Σ m of the solvents |
+| r6 | _amount_per_solvent_volume_ | n / Σ V of the solvents |
+| r7 | _mole_fraction_ | x = n / Σ n |
+| r8 | _mass_fraction_ | w = m / Σ m |
+| r9 | _volume_fraction_ | φ = V / Σ V (volumes before mixing) |
+
+They work in both directions: an entered concentration gives the amount and, with the
+molar mass, the mass of the component, for example 1 mol/L per solvent volume of
+lead iodide in 1 mL of DMF gives 1 mmol and 461 mg. If exactly one fraction of a kind
+is missing, it is 1 minus the others. An entered _measured_concentration_ serves as
+the molarity. The legacy _molar_concentration.calculated_concentration_ is the amount
+divided by the measured, else the calculated, volume.
+
+__`SolutionComponentReference`__ makes a reference to another `Solution` entry and
+specifies the portion of it that is used.
 
 ```py
 class SolutionComponentReference(SystemComponent):
-    mass: float
-    volume: float
     system: Solution
+    volume: float
+    mass: float
+    fraction_used: float
 ```
 
-Both `Solution.solvents` and `Solution.solutes` are a list of `SolutionComponent`. The
-molar concentration of each of them is automatically determined. Additionally, if the
-list has multiple `SolutionComponent` representing the same chemical entity, there are
-combined into one.
+_fraction_used_ is the part of the referenced solution in the portion. It follows from
+the mass of the portion and the mass of the referenced solution; a volume of the
+portion is converted to a mass with the density of the referenced solution:
+
+| Relation of `SolutionComponentReference` | Equation |
+| --- | --- |
+| r1 | m = ρ · V, with ρ the density of the referenced solution |
+| r2 | m = f · m of the referenced solution |
+
+Pouring or pipetting into another vessel never transfers all of a solution, so enter
+the measured mass or volume of the portion. If the other components were added to the referenced
+solution in its own vessel, nothing is lost: enter a _fraction_used_ of 1.
+
+##### Solvents and solutes
+
+Every component is listed in `Solution.solvents` or `Solution.solutes` by its
+_component_role_; a referenced solution contributes its solvents and solutes, scaled
+by _fraction_used_. If the part used of any referenced solution is not known, the
+lists stay empty. Entries for the same PubChem compound are combined. The
+concentrations and fractions are derived on these entries and copied to the component
+they come from, unless the substance has more than one source, e.g. water added
+directly and water from a referenced solution.
 
 The _solution_storage_ uses `SolutionStorage` section to describe storage conditions
 , i.e., temperature and atmosphere, along with preparation and expiry dates.

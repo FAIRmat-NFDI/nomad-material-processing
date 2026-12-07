@@ -3,12 +3,13 @@ from nomad.client import normalize_all, parse
 from nomad.units import ureg
 from structlog.testing import capture_logs
 
+from nomad_material_processing.relations import populated
 from nomad_material_processing.solution.general import (
+    MolarConcentration,
     Solution,
     SolutionComponent,
     SolutionComponentReference,
 )
-from nomad_material_processing.utils import populated
 
 # The quantities the relations connect. `populated(section) & QUANTITIES` is the set
 # of these that have a value, entered or derived; other fields with a value, such as
@@ -484,3 +485,115 @@ def test_entered_mole_fractions_add_up_to_1(
     warnings = [entry['event'] for entry in logs if entry['log_level'] == 'warning']
     if expected_warning is not None:
         assert any(expected_warning in warning for warning in warnings)
+
+
+def test_values_in_the_solution_are_shown_on_the_components(mock_pubchem):
+    result, _ = normalized_with_logs(lead_iodide_in_dmf(density=1.307 * ureg('g/mL')))
+
+    dmf, lead_iodide = result.components
+    assert lead_iodide.molarity.to('mol/L').magnitude == pytest.approx(0.930, rel=1e-3)
+    assert lead_iodide.mass_fraction == pytest.approx(0.328, rel=1e-3)
+    assert dmf.mole_fraction == pytest.approx(0.9281, rel=1e-3)
+
+
+def test_values_of_a_substance_from_two_sources_are_not_shown_on_the_component(
+    mock_pubchem,
+):
+    # The water of the solution comes from the added water and from the salt water.
+    result, _ = normalized_with_logs(
+        Solution(
+            measured_volume=200 * ureg('mL'),
+            components=[
+                SolutionComponentReference(
+                    system=salt_water(measured_volume=500 * ureg('mL')),
+                    volume=100 * ureg('mL'),
+                ),
+                SolutionComponent(substance_name='Water', mass=100 * ureg('g')),
+            ],
+        )
+    )
+
+    assert result.solvents[0].molarity is not None
+    assert result.components[1].molarity is None
+
+
+def test_measured_concentration_serves_as_molarity(mock_pubchem):
+    # 0.930 mol/L in 1.075 mL of solution: 1 mmol of lead iodide.
+    result, _ = normalized_with_logs(
+        lead_iodide_in_dmf(
+            lead_iodide={
+                'molar_concentration': MolarConcentration(
+                    measured_concentration=0.930 * ureg('mol/L')
+                )
+            },
+            measured_volume=1.075 * ureg('mL'),
+        )
+    )
+
+    assert result.solutes[0].amount_of_substance.to('mmol').magnitude == (
+        pytest.approx(1.0, rel=1e-3)
+    )
+
+
+@pytest.mark.parametrize(
+    'lead_iodide, solution',
+    [
+        ({'amount_per_solvent_volume': 1.0 * ureg('mol/L')}, {}),
+        ({'molarity': 0.930 * ureg('mol/L')}, {'measured_volume': 1.075 * ureg('mL')}),
+    ],
+    ids=['amount per solvent volume', 'molarity'],
+)
+def test_amount_and_mass_from_an_entered_concentration(
+    mock_pubchem, lead_iodide, solution
+):
+    # 1 mL of DMF: 1.0 mol/L per solvent volume, or 0.930 mol/L in 1.075 mL of
+    # solution, is 1 mmol of lead iodide (461 mg).
+    result, _ = normalized_with_logs(
+        lead_iodide_in_dmf(lead_iodide=lead_iodide, **solution)
+    )
+
+    component = result.components[1]
+    assert component.amount_of_substance.to('mmol').magnitude == pytest.approx(
+        1.0, rel=1e-3
+    )
+    assert component.mass.to('mg').magnitude == pytest.approx(461, rel=1e-3)
+    assert result.mass.to('g').magnitude == pytest.approx(1.405, rel=1e-3)
+
+
+def warnings_in(logs):
+    return [entry['event'] for entry in logs if entry['log_level'] == 'warning']
+
+
+@pytest.mark.parametrize(
+    'lead_iodide',
+    [{'mass': 461 * ureg('mg')}, {}],
+    ids=['complete', 'lead iodide without mass'],
+)
+def test_normalizing_a_saved_solution_again_changes_nothing(mock_pubchem, lead_iodide):
+    # The classic GUI saves derived values together with the entered ones.
+    first, first_logs = normalized_with_logs(
+        lead_iodide_in_dmf(lead_iodide=lead_iodide, density=1.307 * ureg('g/mL'))
+    )
+    saved = first.m_to_dict()
+
+    second, second_logs = normalized_with_logs(Solution.m_from_dict(saved))
+
+    assert second.m_to_dict() == saved
+    assert warnings_in(second_logs) == warnings_in(first_logs)
+
+
+def test_derived_values_follow_an_edit_of_the_entered_values(mock_pubchem):
+    # The raw file holds only the entered values; DMF: 1 mL at 0.944 g/mL.
+    raw = lead_iodide_in_dmf().m_to_dict()
+    dmf = raw['components'][0]
+
+    dmf['volume'] = 0.002  # liter
+    result, _ = normalized_with_logs(Solution.m_from_dict(raw))
+    assert result.components[0].mass.to('g').magnitude == pytest.approx(1.888)
+    assert result.mass.to('g').magnitude == pytest.approx(2.349)
+
+    del dmf['volume']
+    dmf['mass'] = 0.000944  # kilogram
+    result, _ = normalized_with_logs(Solution.m_from_dict(raw))
+    assert result.components[0].volume.to('mL').magnitude == pytest.approx(1)
+    assert result.mass.to('g').magnitude == pytest.approx(1.405)
