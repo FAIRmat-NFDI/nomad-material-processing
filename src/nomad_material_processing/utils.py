@@ -47,40 +47,6 @@ def create_archive(entity, archive, file_name) -> str:
     )
 
 
-def populated(section) -> set[str]:
-    """
-    Names of the quantities and subsections of `section` that have a value now,
-    including their aliases.
-
-    Quantities that only have their default, quantities that NOMAD computes on access
-    (`Quantity(derived=...)`) and empty subsection lists do not count. Used to keep
-    entered values apart from derived ones:
-
-    - `entered = populated(self)` as the first statement of `normalize()`, before
-      `super().normalize()` and before writing any value.
-    - Derive only values that are empty; unset a value only if it is not in
-      `entered`. What is populated later was derived: `populated(self) - entered`.
-    - `self.m_cache['entered'] = entered` keeps the set for code that runs later, e.g.
-      to copy only entered values. `m_cache` is not saved; a deep copy keeps it.
-
-    Entered values are what the raw file contains. The new NOMAD GUI writes only user
-    edits into it; the classic GUI also writes derived values back, which then count
-    as entered.
-    """
-    quantities = {
-        name
-        for quantity in section.m_def.all_quantities.values()
-        if quantity.derived is None and section.m_is_set(quantity)
-        for name in [quantity.name, *quantity.aliases]
-    }
-    sub_sections = {
-        name
-        for name, sub_section in section.m_def.all_sub_sections.items()
-        if section.m_sub_section_count(sub_section) > 0
-    }
-    return quantities | sub_sections
-
-
 def molar_mass_of(pure_substance, logger=None):
     """
     The molar mass of a `PureSubstanceSection`: its `molar_mass` (PubChem molecular
@@ -128,3 +94,12 @@ def legacy_molar_mass_if_used_up_to_v1_0_7(component, logger=None):
             'mass is used for this component.'
         )
     return molar_mass
+
+
+def pub_chem_cid(component) -> int | None:
+    """
+    The PubChem CID of the `pure_substance` of a component, `None` if it has no pure
+    substance or no CID.
+    """
+    pure_substance = getattr(component, 'pure_substance', None)
+    return pure_substance.pub_chem_cid if pure_substance else None
