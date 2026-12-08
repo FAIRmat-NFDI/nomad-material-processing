@@ -62,8 +62,8 @@ Rules:
 
 ## What `derive_values` does
 
-`derive_values(section, entered, logger=None, group=None)` applies the relations of a
-section (of one `group`, if given). Its behaviour is fixed:
+`derive_values(section, entered, logger=None, group=None, log_events=())` applies the
+relations of a section (of one `group`, if given). Its behaviour is fixed:
 
 - **It writes only empty quantities.** A quantity that has a value is never changed
   by a relation, whether the value was entered or derived before.
@@ -73,14 +73,39 @@ section (of one `group`, if given). Its behaviour is fixed:
   input of another, whatever their order in the code.
 - **It then checks each relation whose quantities all have a value,** with a relative
   tolerance of 10⁻⁶ (`RTOL`). If one does not hold, it unsets every quantity of the
-  relations that is not in `entered`, and logs one warning that names the equation
-  and the relative difference, e.g.
-  `do not agree exactly (m = ρ · V is off by 10 %)`. It returns whether all relations
-  hold.
+  relations that is not in `entered`. It returns whether all relations hold.
+- **It logs only what it is asked to log** (see below).
 
 What counts as entered is decided by the caller through `entered`. If the values
 agree, the result does not depend on the order of the relations; if they do not,
 every value outside `entered` is unset, whichever relation derived it.
+
+## Logging
+
+`derive_values` logs nothing unless the caller passes a `logger` and names the events
+in `log_events`:
+
+| Event | Level | Message (example) |
+| --- | --- | --- |
+| `'disagreement'` | warning | `The entered values of "X" do not agree exactly: m = ρ · V is off by 12 %. Entered: density=800 g/l, mass=900 mg, volume=1 ml. No values were derived.` |
+| `'derived'` | info | `Derived values of "Rectangle": height = 3 m (A = w · h).` |
+| `'not_derived'` | info | `Values of "Rectangle" that cannot be derived: area (A = w · h needs height).` |
+
+A disagreement is reported in one message per section. A relation can fail in two
+ways, and the message says which:
+
+- **The entered values of one relation do not agree**, as in the example above. The
+  message names the equation that does not hold.
+- **Two relations give a quantity different values**, e.g. the mass of a solution
+  from the sum of its components and from its density and volume. The message names
+  both values and both relations:
+  `mass is 1.405 g from m = Σ m_i but 1.568 g from m = ρ · V (off by 10 %)`.
+
+Both are reported at the same level: in both, entered values contradict each other,
+directly or through a derived value.
+
+Derived values are reported once, by the first call that logs them, even if an earlier
+call without a logger derived them.
 
 ## Using relations in a schema
 
@@ -95,7 +120,9 @@ from nomad_material_processing.relations import populated
 def normalize(self, archive, logger):
     entered = populated(self)
     ...  # values that are not relations, e.g. a lookup in a database
-    relations.derive_values(self, entered, logger, group='before mixing')
+    relations.derive_values(
+        self, entered, logger, group='before mixing', log_events=['disagreement']
+    )
     super().normalize(archive, logger)
 ```
 
@@ -106,6 +133,9 @@ def normalize(self, archive, logger):
   value.
 - A value that is derived by other means, e.g. the molar mass from PubChem, is set
   after `entered` is taken and before `derive_values`, so it counts as derived.
+- `log_events=['disagreement']` reports contradictions, which the user should see:
+  they are why derived values stay empty. Missing values are the normal state of an
+  entry that is being filled in, so `'not_derived'` is left out.
 
 In this plugin, `SolutionComponent` derives its mass, volume, density and amount of
 substance this way, and `Solution` its mass, density and volume; the relations of
@@ -155,7 +185,7 @@ class Gas(...):
 
     def normalize(self, archive, logger):
         entered = populated(self)
-        relations.derive_values(self, entered, logger)
+        relations.derive_values(self, entered, logger, log_events=['disagreement'])
         super().normalize(archive, logger)
 ```
 

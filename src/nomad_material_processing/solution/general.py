@@ -67,6 +67,10 @@ configuration = config.get_plugin_entry_point(
     'nomad_material_processing.solution:schema'
 )
 
+# Of what relations do (see `relations.LOG_EVENTS`), only contradictions between
+# entered values are logged.
+LOGGED_RELATION_EVENTS = ['disagreement']
+
 
 class SolutionCategory(EntryDataCategory):
     """
@@ -565,7 +569,13 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
             if molar_mass is None:
                 molar_mass = molar_mass_of(self.pure_substance, logger)
             self.molar_mass = molar_mass
-        relations.derive_values(self, entered, logger, group='before mixing')
+        relations.derive_values(
+            self,
+            entered,
+            logger,
+            group='before mixing',
+            log_events=LOGGED_RELATION_EVENTS,
+        )
         if self.molar_mass is None and self.mass and not self.amount_of_substance:
             logger.warning(
                 f'Could not calculate moles of the "{self.name}" as molecular '
@@ -771,7 +781,9 @@ class Solution(CompositeSystem, EntryData):
         the solution from its relations.
         """
         self.calculate_volume(logger)
-        relations.derive_values(self, entered, logger)
+        relations.derive_values(
+            self, entered, logger, log_events=LOGGED_RELATION_EVENTS
+        )
         if logger and self.mass is None:
             for number, component in enumerate(self.components, start=1):
                 if component.mass is None:
@@ -842,7 +854,11 @@ class Solution(CompositeSystem, EntryData):
         entered_in_solution = [populated(entry) for entry in entries]
         self.close_fractions(logger)
         relations.derive_values(
-            entries, entered_in_solution, logger, group='in solution'
+            entries,
+            entered_in_solution,
+            logger,
+            group='in solution',
+            log_events=LOGGED_RELATION_EVENTS,
         )
 
         by_cid = {pub_chem_cid(entry): entry for entry in entries}
@@ -1069,7 +1085,9 @@ class SolutionComponentReference(SystemComponent, BaseSolutionComponent):
         if self.system:
             if not self.name:
                 self.name = self.system.name
-            relations.derive_values(self, entered, logger)
+            relations.derive_values(
+                self, entered, logger, log_events=LOGGED_RELATION_EVENTS
+            )
             if self.fraction_used is not None and self.fraction_used > 1:
                 logger.warning(
                     f'More of "{self.name}" is used than the solution contains.'
