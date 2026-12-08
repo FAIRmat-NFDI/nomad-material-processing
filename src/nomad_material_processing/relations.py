@@ -44,7 +44,7 @@ missing values.
 
 The file reads from top to bottom:
 
-1. Writing relations: `relation`, `total`, `NotComputable`.
+1. Writing relations: `relation`, `NotComputable`.
 2. Inspecting sections: `populated`, `quantities_of`.
 3. Applying relations: `derive_values`, then its steps in the order they run.
 4. Helpers used by the steps.
@@ -55,8 +55,6 @@ from typing import TYPE_CHECKING
 from nomad_material_processing.utils import RTOL
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-
     from structlog.stdlib import BoundLogger
 
 __all__ = [
@@ -66,7 +64,6 @@ __all__ = [
     'populated',
     'quantities_of',
     'relation',
-    'total',
 ]
 
 
@@ -91,15 +88,6 @@ def relation(*quantities: str, group: str | None = None, rtol: float = RTOL):
         return method
 
     return mark
-
-
-def total(values):
-    """The sum of `values`; not computable if a value is missing or there is none."""
-    values = list(values)
-    if not values or any(value is None for value in values):
-        # A TypeError means "not computable", as for any other missing input.
-        raise TypeError('A value of the sum is missing.')
-    return sum(values[1:], values[0])
 
 
 class NotComputable(Exception):
@@ -129,6 +117,9 @@ def populated(section) -> set[str]:
     edits into it; the classic GUI also writes derived values back, which then count
     as entered.
     """
+    # For each quantity that has a value of its own (not computed on access), add its
+    # name and all its aliases, e.g. `volume` for `measured_volume`, so that a check
+    # like `'volume' in entered` holds whichever name the schema or the user uses.
     quantities = {
         name
         for quantity in section.m_def.all_quantities.values()
@@ -195,32 +186,34 @@ def derive_values(
         sections, entered = [sections], [entered]
     pairs = list(zip(sections, entered))
 
-    def known():
+    def total_population_state():
         return [populated(section) for section in sections]
 
     # A value derived in one section can be the input of another, so pass over all
-    # sections until none gains a value. These passes do not log: a message can be
-    # premature, e.g. "not derived" for a value that the next pass derives.
+    # sections until none gains a value. The messages of these passes are dropped: one
+    # can be premature, e.g. "not derived" for a value that the next pass derives.
     before = None
-    while before != known():
-        before = known()
+    while before != total_population_state():
+        before = total_population_state()
         for section, entered_values in pairs:
-            _derive_values_of_section(section, entered_values, group, _silent)
+            _derive_values_of_section(section, entered_values, group)
 
-    # A last pass adds nothing, but checks and logs once, from the final state.
-    log = _log_function(logger, log_events)
+    # A last pass adds nothing; its messages describe the final state.
     for section, entered_values in pairs:
-        _derive_values_of_section(section, entered_values, group, log)
+        messages = _derive_values_of_section(section, entered_values, group)
+        for event, message in messages.items():
+            if logger is not None and event in log_events:
+                getattr(logger, LOG_EVENTS[event])(message)
 
 
-def _derive_values_of_section(section, entered, group, log) -> None:
-    """One pass of `derive_values` over one section."""
+def _derive_values_of_section(section, entered, group) -> dict[str, str]:
+    """
+    One pass of `derive_values` over one section. Returns what there is to report:
+    one message per event of `LOG_EVENTS`. Nothing is remembered between passes:
+    what has a value now and is not in `entered` was derived.
+    """
     methods = _relations_of(section, group)
     label = getattr(section, 'name', None) or section.m_def.name
-    # A quantity that the caller counts as entered was not derived, even if an
-    # earlier call derived it.
-    for name in entered:
-        _derived_by(section).pop(name, None)
 
     # Step 1: fill in what the relations can compute. Filling one quantity can make
     # another relation computable, so repeat until no relation fills anything.
@@ -233,7 +226,7 @@ def _derive_values_of_section(section, entered, group, log) -> None:
     deviations = [
         (method, deviation)
         for method in methods
-        if (deviation := _deviation(section, method, entered))
+        if (deviation := _deviation(section, method, methods, entered))
     ]
     disagreements = [
         description
@@ -249,32 +242,32 @@ def _derive_values_of_section(section, entered, group, log) -> None:
     # Step 3a: if any does not hold, keep only the entered values.
     if disagreements:
         quantities = quantities_of(section, group)
-        _unset_derived(section, quantities - entered)
+        for name in quantities - entered:
+            setattr(section, name, None)
         values = ', '.join(
             f'{name}={_format(getattr(section, name))}'
             for name in sorted(entered & quantities)
         )
-        log(
-            'disagreement',
-            f'The entered values of "{label}" do not agree: '
-            f'{"; ".join(disagreements)}. Entered: {values}. No values were derived.',
-        )
-        return
+        return {
+            'disagreement': f'The entered values of "{label}" do not agree: '
+            f'{"; ".join(disagreements)}. Entered: {values}. No values were derived.'
+        }
 
     # Step 3b: otherwise report the accepted differences, what was derived and what
     # could not be.
+    messages = {}
     if accepted:
-        log(
-            'deviation',
+        messages['deviation'] = (
             f'Values of "{label}" differ within the tolerance of their relations: '
-            f'{"; ".join(accepted)}.',
+            f'{"; ".join(accepted)}.'
         )
-    _report_derived(section, methods, label, log)
+    if derived := _derived(section, methods, entered):
+        messages['derived'] = f'Derived values of "{label}": {", ".join(derived)}.'
     if not_derived := _not_derived(section, methods):
-        log(
-            'not_derived',
-            f'Values of "{label}" that cannot be derived: {", ".join(not_derived)}.',
+        messages['not_derived'] = (
+            f'Values of "{label}" that cannot be derived: {", ".join(not_derived)}.'
         )
+    return messages
 
 
 # Step 1: filling in
@@ -284,10 +277,9 @@ def _fill_one(section, method) -> bool:
     """Sets the first empty quantity of `method` it can compute; whether it did."""
     for name in method.quantities:
         if getattr(section, name) is None:
-            value = _solve(section, method, name)
+            value = _ask_for_value_completion_from_relation(section, method, name)
             if value is not None:
                 setattr(section, name, value)
-                _derived_by(section)[name] = method
                 return True
     return False
 
@@ -295,7 +287,7 @@ def _fill_one(section, method) -> bool:
 # Step 2: checking
 
 
-def _deviation(section, method, entered) -> tuple[float, str] | None:
+def _deviation(section, method, methods, entered) -> tuple[float, str] | None:
     """
     How far the relation `method` is from holding: the relative difference and a
     description for messages. `None` if it holds up to rounding (`RTOL`) or a
@@ -306,16 +298,18 @@ def _deviation(section, method, entered) -> tuple[float, str] | None:
 
     # Which quantity to compare: if another relation derived one of the quantities,
     # the two relations give it different values, and the message names both. Else
-    # all values were entered, and the first quantity stands for the equation.
-    derived_by = _derived_by(section)
+    # the first quantity stands for the equation.
+    others = [other for other in methods if other is not method]
     from_other_relation = [
-        name
+        (name, source)
         for name in method.quantities
-        if name not in entered and derived_by.get(name) not in {None, method}
+        if name not in entered and (source := _source(section, name, others))
     ]
-    name = from_other_relation[0] if from_other_relation else method.quantities[0]
+    name, source = (
+        from_other_relation[0] if from_other_relation else (method.quantities[0], None)
+    )
 
-    value, expected = getattr(section, name), _solve(section, method, name)
+    value, expected = getattr(section, name), _ask_for_value_completion_from_relation(section, method, name)
     if expected is None:
         return None
     if hasattr(value, 'units') and hasattr(expected, 'units'):
@@ -326,9 +320,9 @@ def _deviation(section, method, entered) -> tuple[float, str] | None:
         return None
 
     off_by = f'off by {difference * 100:.2g} %, tolerance {method.rtol * 100:.2g} %'
-    if from_other_relation:
+    if source:
         description = (
-            f'{name} is {_format(value)} from {_equation(derived_by[name])} but '
+            f'{name} is {_format(value)} from {_equation(source)} but '
             f'{_format(expected)} from {_equation(method)} ({off_by})'
         )
     else:
@@ -341,41 +335,22 @@ def _relative_difference(value, expected) -> float:
         return 0.0
     if expected == 0:
         return float('inf')
-    ratio = value / expected
-    if hasattr(ratio, 'to'):
-        # pint keeps e.g. g/kg as the unit of a ratio of masses.
-        ratio = ratio.to('').magnitude
-    return abs(ratio - 1)
+    # `float` also turns a pint ratio with units such as g/kg into a plain number.
+    return abs(float(value / expected) - 1)
 
 
-# Step 3: unsetting and reporting
+# Step 3: reporting
 
 
-def _unset_derived(section, names) -> None:
-    for name in names:
-        setattr(section, name, None)
-        _derived_by(section).pop(name, None)
-        _reported(section).discard(name)
-
-
-def _report_derived(section, methods, label, log) -> None:
-    """Logs the values the relations derived, each only once."""
-    derived_by = _derived_by(section)
-    new = [
-        name
-        for name, method in derived_by.items()
-        if method in methods and name not in _reported(section)
-    ]
-    if not new:
-        return
-    listed = ', '.join(
-        f'{name} = {_format(getattr(section, name))} ({_equation(derived_by[name])})'
-        for name in new
-    )
-    # Only a call that logs counts: values derived in a silent pass are reported by
-    # the next call that logs, e.g. the last pass of `derive_values`.
-    if log('derived', f'Derived values of "{label}": {listed}.'):
-        _reported(section).update(new)
+def _derived(section, methods, entered) -> list[str]:
+    """Each value of the relations that is set but was not entered, and its relation."""
+    quantities = {name for method in methods for name in method.quantities}
+    descriptions = []
+    for name in sorted((populated(section) - entered) & quantities):
+        source = _source(section, name, methods)
+        equation = f' ({_equation(source)})' if source else ''
+        descriptions.append(f'{name} = {_format(getattr(section, name))}{equation}')
+    return descriptions
 
 
 def _not_derived(section, methods) -> list[str]:
@@ -411,15 +386,18 @@ def _relations_of(section, group: str | None = None) -> list:
     """The relations of the class of `section` and its bases, of `group` if given."""
     found = {}
     # From the base classes to the class itself, so that a subclass can replace a
-    # relation of its base by defining a method of the same name.
+    # relation of its base by defining a method of the same name, or switch it off
+    # with a method of the same name that is not a relation.
     for cls in reversed(type(section).__mro__):
         for name, attribute in vars(cls).items():
             if callable(attribute) and hasattr(attribute, 'quantities'):
                 found[name] = attribute
+            else:
+                found.pop(name, None)
     return [method for method in found.values() if group in {None, method.group}]
 
 
-def _solve(section, method, solve_for):
+def _ask_for_value_completion_from_relation(section, method, solve_for):
     """The value of `solve_for` from relation `method`, `None` if not computable."""
     try:
         value = method(section, solve_for)
@@ -431,33 +409,19 @@ def _solve(section, method, solve_for):
     return value
 
 
-# What `derive_values` remembers about a section between calls, e.g. between the
-# passes over several sections, is kept in `m_cache`, which is not saved.
-
-
-def _derived_by(section) -> dict:
-    """The relation that derived each quantity of `section`, by name."""
-    return section.m_cache.setdefault('derived_by', {})
-
-
-def _reported(section) -> set:
-    """The derived quantities of `section` that were already logged."""
-    return section.m_cache.setdefault('reported_derived', set())
-
-
-def _log_function(logger, log_events) -> 'Callable[[str, str], bool]':
-    """`log(event, message)`, which logs only the events in `log_events`."""
-
-    def log(event, message) -> bool:
-        if logger is None or event not in log_events:
-            return False
-        getattr(logger, LOG_EVENTS[event])(message)
-        return True
-
-    return log
-
-
-_silent = _log_function(None, ())
+def _source(section, name, methods):
+    """
+    The first of the relations `methods` that gives the value `name` has, up to
+    rounding, or `None`: the relation it was derived from, found again instead of
+    being remembered.
+    """
+    value = getattr(section, name)
+    for method in methods:
+        if name in method.quantities:
+            expected = _ask_for_value_completion_from_relation(section, method, name)
+            if expected is not None and _relative_difference(value, expected) <= RTOL:
+                return method
+    return None
 
 
 def _equation(method) -> str:

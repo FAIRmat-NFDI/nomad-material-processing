@@ -38,7 +38,6 @@ from nomad_material_processing.relations import (
     populated,
     quantities_of,
     relation,
-    total,
 )
 from nomad_material_processing.solution.utils import (
     create_archive,
@@ -49,6 +48,7 @@ from nomad_material_processing.utils import (
     legacy_molar_mass_if_used_up_to_v1_0_7,
     molar_mass_of,
     pub_chem_cid,
+    total,
 )
 
 if TYPE_CHECKING:

@@ -20,6 +20,20 @@ RTOL = 1e-6
 """Relative tolerance for comparing physical values (smaller differences: rounding)."""
 
 
+def total(values):
+    """
+    The sum of `values`, which raises a `TypeError` if a value is missing or there is
+    none; in a relation, this means "not computable".
+
+    Python's `sum` does not do this with pint quantities: it raises a
+    `DimensionalityError` for `1 g + None`, and gives `0` without unit for no values.
+    """
+    values = list(values)
+    if not values or any(value is None for value in values):
+        raise TypeError('A value of the sum is missing.')
+    return sum(values[1:], values[0])
+
+
 def get_reference(upload_id, entry_id):
     return f'../uploads/{upload_id}/archive/{entry_id}#data'
 

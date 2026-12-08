@@ -46,8 +46,8 @@ Rules:
   sections, e.g. `self.system.density` or `self.m_parent.measured_volume`, but it is
   only used to set the quantities listed in its decorator, which belong to its own
   section.
-- **Sums** use `total(...)`, which counts a missing term as "not computable" instead of
-  summing the known terms:
+- **Sums** use `total(...)` from `nomad_material_processing.utils`, which counts a
+  missing term as "not computable" instead of summing the known terms:
 
   ```py
   @relation('mass')
@@ -139,8 +139,10 @@ ways, and the message says which:
 Both are reported at the same level: in both, entered values contradict each other,
 directly or through a derived value.
 
-Derived values are reported once, by the first call that logs them, even if an earlier
-call without a logger derived them.
+`derive_values` keeps no state between calls: a value that is set but not in the
+entered set counts as derived. A call that logs therefore reports all derived values,
+also those an earlier call without a logger derived. To report them once, log only in
+the last call, as `derive_values` itself does across its passes.
 
 ## Using relations in a schema
 
