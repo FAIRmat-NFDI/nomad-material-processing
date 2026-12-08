@@ -71,6 +71,12 @@ configuration = config.get_plugin_entry_point(
 # entered values are logged.
 LOGGED_RELATION_EVENTS = ['disagreement']
 
+# Solutions are described with measured values: weighed masses, pipetted volumes,
+# densities from the literature. Values that are measured independently agree only
+# within the precision of these measurements, so this is the tolerance of all relations
+# of a solution, and of the check that fractions add up to 1.
+MEASURED_RTOL = 1e-2
+
 
 class SolutionCategory(EntryDataCategory):
     """
@@ -400,7 +406,7 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
     molar_concentration = SubSection(section_def=MolarConcentration)
     pure_substance = SubSection(section_def=PubChemPureSubstanceSection)
 
-    @relation('mass', 'volume', 'density', group='before mixing')
+    @relation('mass', 'volume', 'density', group='before mixing', rtol=MEASURED_RTOL)
     def r1(self, solve_for):
         """m = ρ · V"""
         match solve_for:
@@ -411,7 +417,7 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
             case 'density':
                 return self.mass / self.volume
 
-    @relation('amount_of_substance', 'mass', group='before mixing')
+    @relation('amount_of_substance', 'mass', group='before mixing', rtol=MEASURED_RTOL)
     def r2(self, solve_for):
         """n = m / M"""
         match solve_for:
@@ -420,7 +426,9 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
             case 'mass':
                 return self.amount_of_substance * self.molar_mass
 
-    @relation('molarity', 'amount_of_substance', group='in solution')
+    @relation(
+        'molarity', 'amount_of_substance', group='in solution', rtol=MEASURED_RTOL
+    )
     def r3(self, solve_for):
         """c = n / V_solution"""
         match solve_for:
@@ -429,7 +437,7 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
             case 'amount_of_substance':
                 return self.molarity * self.m_parent.measured_volume
 
-    @relation('mass_concentration', 'mass', group='in solution')
+    @relation('mass_concentration', 'mass', group='in solution', rtol=MEASURED_RTOL)
     def r4(self, solve_for):
         """γ = m / V_solution"""
         match solve_for:
@@ -438,7 +446,9 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
             case 'mass':
                 return self.mass_concentration * self.m_parent.measured_volume
 
-    @relation('molality', 'amount_of_substance', group='in solution')
+    @relation(
+        'molality', 'amount_of_substance', group='in solution', rtol=MEASURED_RTOL
+    )
     def r5(self, solve_for):
         """b = n / Σ m_solvents"""
         match solve_for:
@@ -449,7 +459,12 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
             case 'amount_of_substance':
                 return self.molality * total(s.mass for s in self.m_parent.solvents)
 
-    @relation('amount_per_solvent_volume', 'amount_of_substance', group='in solution')
+    @relation(
+        'amount_per_solvent_volume',
+        'amount_of_substance',
+        group='in solution',
+        rtol=MEASURED_RTOL,
+    )
     def r6(self, solve_for):
         """n / Σ V_solvents"""
         match solve_for:
@@ -462,7 +477,9 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
                     s.volume for s in self.m_parent.solvents
                 )
 
-    @relation('mole_fraction', 'amount_of_substance', group='in solution')
+    @relation(
+        'mole_fraction', 'amount_of_substance', group='in solution', rtol=MEASURED_RTOL
+    )
     def r7(self, solve_for):
         """x = n / Σ n"""
         match solve_for:
@@ -471,7 +488,7 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
             case 'amount_of_substance':
                 return self.value_for_part(self.mole_fraction, 'amount_of_substance')
 
-    @relation('mass_fraction', 'mass', group='in solution')
+    @relation('mass_fraction', 'mass', group='in solution', rtol=MEASURED_RTOL)
     def r8(self, solve_for):
         """w = m / Σ m"""
         match solve_for:
@@ -480,7 +497,7 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
             case 'mass':
                 return self.value_for_part(self.mass_fraction, 'mass')
 
-    @relation('volume_fraction', 'volume', group='in solution')
+    @relation('volume_fraction', 'volume', group='in solution', rtol=MEASURED_RTOL)
     def r9(self, solve_for):
         """φ = V / Σ V (volumes before mixing)"""
         match solve_for:
@@ -709,14 +726,14 @@ class Solution(CompositeSystem, EntryData):
         """,
     )
 
-    @relation('mass')
+    @relation('mass', rtol=MEASURED_RTOL)
     def r1(self, solve_for):
         """m = Σ m_i"""
         match solve_for:
             case 'mass':
                 return total(component.mass for component in self.components)
 
-    @relation('mass', 'measured_volume', 'density')
+    @relation('mass', 'measured_volume', 'density', rtol=MEASURED_RTOL)
     def r2(self, solve_for):
         """m = ρ · V"""
         match solve_for:
@@ -934,8 +951,9 @@ class Solution(CompositeSystem, EntryData):
     def close_fractions(self, logger: 'BoundLogger | None') -> None:
         """
         Mole, mass and volume fractions each add up to 1 over the solvents and solutes.
-        If one fraction of a kind is missing, it is set to 1 minus the others; if they
-        do not add up to 1, a warning is logged.
+        If one fraction of a kind is missing, it is set to 1 minus the others. A warning
+        is logged if entered fractions do not add up to 1 within `MEASURED_RTOL`, or if
+        one is missing and the others exceed 1.
         """
         entries = self.solvents + self.solutes
         for name in ['mole_fraction', 'mass_fraction', 'volume_fraction']:
@@ -946,7 +964,10 @@ class Solution(CompositeSystem, EntryData):
             if len(missing) == 1 and known <= 1:
                 setattr(missing[0], name, 1 - known)
             elif logger and (
-                (not missing and abs(known - 1) > RTOL) or known > 1 + RTOL
+                # All entered: they agree within the precision of measurements.
+                # One missing: it cannot be derived if the others exceed 1.
+                (not missing and abs(known - 1) > MEASURED_RTOL)
+                or (missing and known > 1 + RTOL)
             ):
                 logger.warning(
                     f'The entered {name.replace("_", " ")}s of "{self.name}" add up '
@@ -1035,7 +1056,7 @@ class SolutionComponentReference(SystemComponent, BaseSolutionComponent):
         ),
     )
 
-    @relation('mass', 'volume')
+    @relation('mass', 'volume', rtol=MEASURED_RTOL)
     def r1(self, solve_for):
         """m = ρ · V (ρ: density of the referenced solution)"""
         match solve_for:
@@ -1044,7 +1065,7 @@ class SolutionComponentReference(SystemComponent, BaseSolutionComponent):
             case 'volume':
                 return self.mass / self.system.density
 
-    @relation('mass', 'fraction_used')
+    @relation('mass', 'fraction_used', rtol=MEASURED_RTOL)
     def r2(self, solve_for):
         """m = f · m_solution"""
         match solve_for:

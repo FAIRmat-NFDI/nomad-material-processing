@@ -73,15 +73,21 @@ __all__ = [
 # 1. Writing relations
 
 
-def relation(*quantities: str, group: str | None = None):
+def relation(*quantities: str, group: str | None = None, rtol: float = RTOL):
     """
-    Marks a method of a section as a relation between the named quantities, optionally
-    in a `group`, so that `derive_values` can apply relations of one group only.
+    Marks a method of a section as a relation between the named quantities.
+
+    - `group`: lets `derive_values` apply the relations of one group only.
+    - `rtol`: the relative difference up to which values agree with the relation. The
+      default only allows rounding; a relation between values that are measured
+      independently, e.g. m = ρ · V with a weighed mass, a pipetted volume and a
+      density from the literature, needs the precision of those measurements.
     """
 
     def mark(method):
         method.quantities = quantities
         method.group = group
+        method.rtol = rtol
         return method
 
     return mark
@@ -150,6 +156,8 @@ def quantities_of(section, group: str | None = None) -> set[str]:
 LOG_EVENTS = {
     # Values do not agree; the derived ones are unset.
     'disagreement': 'warning',
+    # Values agree within the tolerance of a relation, but not up to rounding.
+    'deviation': 'info',
     # A relation filled in an empty quantity.
     'derived': 'info',
     # A quantity stays empty because the inputs of its relations are missing.
@@ -163,7 +171,7 @@ def derive_values(
     logger: 'BoundLogger' = None,
     group: str | None = None,
     log_events=(),
-) -> bool:
+) -> None:
     """
     Applies the relations (of `group`, if given) of one section and its set of
     entered names, or of a list of sections and a list of such sets, e.g. the
@@ -171,17 +179,14 @@ def derive_values(
 
     1. Sets every empty quantity that a relation can compute, until none can be set.
        A quantity that has a value is never changed.
-    2. Checks each relation whose quantities all have a value, with the relative
-       tolerance `RTOL`. If one does not hold, every quantity of the section's
+    2. Checks each relation whose quantities all have a value, with the tolerance
+       `rtol` of the relation. If one does not hold, every quantity of the section's
        relations that is not in its entered set is unset.
 
     Nothing is logged unless the events are named in `log_events` and a `logger` is
     given; see `LOG_EVENTS`. A disagreement is reported in one message per section:
     if two relations give a quantity different values, it names both values and
     relations; otherwise the equation that does not hold.
-
-    Returns:
-        bool: Whether all relations hold.
     """
     unknown = set(log_events) - set(LOG_EVENTS)
     if unknown:
@@ -204,15 +209,12 @@ def derive_values(
 
     # A last pass adds nothing, but checks and logs once, from the final state.
     log = _log_function(logger, log_events)
-    results = [
+    for section, entered_values in pairs:
         _derive_values_of_section(section, entered_values, group, log)
-        for section, entered_values in pairs
-    ]
-    return all(results)
 
 
-def _derive_values_of_section(section, entered, group, log) -> bool:
-    """One pass of `derive_values` over one section; whether all relations hold."""
+def _derive_values_of_section(section, entered, group, log) -> None:
+    """One pass of `derive_values` over one section."""
     methods = _relations_of(section, group)
     label = getattr(section, 'name', None) or section.m_def.name
     # A quantity that the caller counts as entered was not derived, even if an
@@ -225,11 +227,23 @@ def _derive_values_of_section(section, entered, group, log) -> bool:
     while any(_fill_one(section, method) for method in methods):
         pass
 
-    # Step 2: check the relations whose quantities all have a value.
+    # Step 2: check the relations whose quantities all have a value. A difference
+    # beyond the tolerance of the relation is a disagreement; a smaller one, e.g.
+    # measurement scatter, is accepted.
+    deviations = [
+        (method, deviation)
+        for method in methods
+        if (deviation := _deviation(section, method, entered))
+    ]
     disagreements = [
         description
-        for method in methods
-        if (description := _disagreement(section, method, entered))
+        for method, (difference, description) in deviations
+        if difference > method.rtol
+    ]
+    accepted = [
+        description
+        for method, (difference, description) in deviations
+        if difference <= method.rtol
     ]
 
     # Step 3a: if any does not hold, keep only the entered values.
@@ -242,19 +256,25 @@ def _derive_values_of_section(section, entered, group, log) -> bool:
         )
         log(
             'disagreement',
-            f'The entered values of "{label}" do not agree exactly: '
+            f'The entered values of "{label}" do not agree: '
             f'{"; ".join(disagreements)}. Entered: {values}. No values were derived.',
         )
-        return False
+        return
 
-    # Step 3b: otherwise report what was derived and what could not be.
+    # Step 3b: otherwise report the accepted differences, what was derived and what
+    # could not be.
+    if accepted:
+        log(
+            'deviation',
+            f'Values of "{label}" differ within the tolerance of their relations: '
+            f'{"; ".join(accepted)}.',
+        )
     _report_derived(section, methods, label, log)
     if not_derived := _not_derived(section, methods):
         log(
             'not_derived',
             f'Values of "{label}" that cannot be derived: {", ".join(not_derived)}.',
         )
-    return True
 
 
 # Step 1: filling in
@@ -275,9 +295,10 @@ def _fill_one(section, method) -> bool:
 # Step 2: checking
 
 
-def _disagreement(section, method, entered) -> str | None:
+def _deviation(section, method, entered) -> tuple[float, str] | None:
     """
-    How the relation `method` fails to hold, for a message; `None` if it holds or a
+    How far the relation `method` is from holding: the relative difference and a
+    description for messages. `None` if it holds up to rounding (`RTOL`) or a
     quantity of it is empty.
     """
     if any(getattr(section, name) is None for name in method.quantities):
@@ -304,13 +325,15 @@ def _disagreement(section, method, entered) -> str | None:
     if difference <= RTOL:
         return None
 
-    off_by = f'off by {difference * 100:.2g} %'
+    off_by = f'off by {difference * 100:.2g} %, tolerance {method.rtol * 100:.2g} %'
     if from_other_relation:
-        return (
+        description = (
             f'{name} is {_format(value)} from {_equation(derived_by[name])} but '
             f'{_format(expected)} from {_equation(method)} ({off_by})'
         )
-    return f'{_equation(method)} is {off_by}'
+    else:
+        description = f'{_equation(method)} is {off_by}'
+    return difference, description
 
 
 def _relative_difference(value, expected) -> float:

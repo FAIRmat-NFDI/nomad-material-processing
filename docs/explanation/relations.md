@@ -42,9 +42,10 @@ Rules:
   and the relation is tried again in the next pass.
 - **Inputs that allow no value** raise `NotComputable`, e.g. a fraction of 1 or more
   where the part of a total is computed.
-- **Values of other sections are inputs only.** A relation may read
-  `self.system.density` or `self.m_parent.measured_volume`, but only the quantities
-  listed in the decorator are ever written.
+- **Values of other sections are inputs only.** A relation may read values of other
+  sections, e.g. `self.system.density` or `self.m_parent.measured_volume`, but it is
+  only used to set the quantities listed in its decorator, which belong to its own
+  section.
 - **Sums** use `total(...)`, which counts a missing term as "not computable" instead of
   summing the known terms:
 
@@ -59,11 +60,39 @@ Rules:
 
 - **Unitless results** of a ratio are converted with `.to('').magnitude`: pint keeps
   g/kg as the unit of a ratio, and a quantity without unit would store 200 for 0.2.
+- **A tolerance for measured values.** By default, values agree with a relation only
+  up to rounding (`RTOL`, 10⁻⁶). A relation whose quantities are often all measured,
+  each on its own, needs the precision of those measurements, e.g. 1 % for a weighed
+  mass, a pipetted volume and a density from the literature:
+
+  ```py
+  @relation('mass', 'volume', 'density', rtol=1e-2)
+  ```
 
 ## What `derive_values` does
 
-`derive_values(section, entered, logger=None, group=None, log_events=())` applies the
-relations of a section (of one `group`, if given). Its behaviour is fixed:
+`derive_values` fills in the empty quantities of a section that its relations can
+compute from the values it has, and checks that the values agree with the relations.
+It is called in `normalize`:
+
+```py
+def normalize(self, archive, logger):
+    entered = populated(self)
+    relations.derive_values(self, entered, logger, log_events=['disagreement'])
+    super().normalize(archive, logger)
+```
+
+Its arguments:
+
+| Argument | Meaning |
+| --- | --- |
+| `section` | The section whose relations are applied, usually `self`. A list of sections whose relations depend on each other can be passed instead; see [Groups](#groups). |
+| `entered` | The names of the quantities the user entered, taken with `populated(self)` before anything is written. Only these values are kept when values disagree. With a list of sections, a list of such sets. |
+| `logger` | The logger of `normalize`; optional. |
+| `group` | Apply only the relations of this group; all relations if `None`. |
+| `log_events` | The events to log; nothing is logged by default. See [Logging](#logging). |
+
+In detail, its behaviour is fixed:
 
 - **It writes only empty quantities.** A quantity that has a value is never changed
   by a relation, whether the value was entered or derived before.
@@ -71,14 +100,19 @@ relations of a section (of one `group`, if given). Its behaviour is fixed:
   makes the relation not computable, and the quantity stays empty.
 - **It repeats until nothing changes,** so a value derived by one relation can be the
   input of another, whatever their order in the code.
-- **It then checks each relation whose quantities all have a value,** with a relative
-  tolerance of 10⁻⁶ (`RTOL`). If one does not hold, it unsets every quantity of the
-  relations that is not in `entered`. It returns whether all relations hold.
+- **It then checks each relation whose quantities all have a value,** with the
+  tolerance `rtol` of the relation. If one does not hold, it unsets every value of the
+  section that is not in `entered`, for all relations of the section (of the group
+  applied), not only those that disagree: it cannot tell which entered value is
+  wrong, so any derived value may be affected.
 - **It logs only what it is asked to log** (see below).
 
 What counts as entered is decided by the caller through `entered`. If the values
-agree, the result does not depend on the order of the relations; if they do not,
-every value outside `entered` is unset, whichever relation derived it.
+agree up to rounding, the result does not depend on the order of the relations. If
+they agree only within a larger tolerance, and two relations can give the same
+quantity, the relation that fills it first wins: the value is then accurate to the
+tolerance. If the values do not agree, every value outside `entered` is unset,
+whichever relation derived it.
 
 ## Logging
 
@@ -87,7 +121,8 @@ in `log_events`:
 
 | Event | Level | Message (example) |
 | --- | --- | --- |
-| `'disagreement'` | warning | `The entered values of "X" do not agree exactly: m = ρ · V is off by 12 %. Entered: density=800 g/l, mass=900 mg, volume=1 ml. No values were derived.` |
+| `'disagreement'` | warning | `The entered values of "X" do not agree: m = ρ · V is off by 12 %, tolerance 1 %. Entered: density=800 g/l, mass=900 mg, volume=1 ml. No values were derived.` |
+| `'deviation'` | info | `Values of "X" differ within the tolerance of their relations: m = ρ · V is off by 0.3 %, tolerance 1 %.` |
 | `'derived'` | info | `Derived values of "Rectangle": height = 3 m (A = w · h).` |
 | `'not_derived'` | info | `Values of "Rectangle" that cannot be derived: area (A = w · h needs height).` |
 
@@ -99,7 +134,7 @@ ways, and the message says which:
 - **Two relations give a quantity different values**, e.g. the mass of a solution
   from the sum of its components and from its density and volume. The message names
   both values and both relations:
-  `mass is 1.405 g from m = Σ m_i but 1.568 g from m = ρ · V (off by 10 %)`.
+  `mass is 1.405 g from m = Σ m_i but 1.568 g from m = ρ · V (off by 10 %, tolerance 1 %)`.
 
 Both are reported at the same level: in both, entered values contradict each other,
 directly or through a derived value.
@@ -149,6 +184,11 @@ all relations of the section. Groups are useful when a relation depends on value
 that another section derives later. A solution component, for example, is normalized
 before its solution: it applies the group `before mixing` itself, and the solution
 applies the group `in solution` to it once the volume of the solution is known.
+
+Groups also limit what a disagreement unsets: only the derived values of the group
+applied. Relations that share no quantities, and so cannot affect each other, can be
+put into separate groups, so that a disagreement in one group keeps the values
+derived in the other.
 
 When the relations of several sections depend on each other, as the mole fractions of
 all components of a solution do, pass them together: `derive_values(sections,

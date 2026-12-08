@@ -165,10 +165,10 @@ class Solution(CompositeSystem, EntryData):
 Whatever you enter is kept as entered. A missing value is derived only if it follows
 exactly from the entered ones, through the relations listed below (numbered as in the
 code, per section; see [Relations](relations.md) for how they work); otherwise it stays empty, and a warning says what is
-missing. If entered values do not agree with each other, for example a density that
-does not match the mass and volume, all of them are kept, nothing is derived from
-them, and a warning gives the relative difference, so that measurement scatter can be
-told apart from a wrong value.
+missing. Entered values are measured, so they count as agreeing with each other if
+they differ by at most 1 %, for example a weighed mass and the density times a
+pipetted volume. If they differ by more, all of them are kept, nothing is derived from
+them, and a warning gives the relative difference.
 
 Every quantity states in its description whether it refers to a component
 _before mixing_ (as weighed or pipetted), to the _final solution_ (concentrations and

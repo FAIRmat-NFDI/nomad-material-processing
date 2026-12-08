@@ -210,6 +210,24 @@ def test_warnings(entered, expected_message):
     assert populated(result) & QUANTITIES == set(entered)
 
 
+def test_measured_values_that_agree_within_1_percent_are_accepted():
+    # 802.4 mg weighed, 0.3 % more than 0.8 g/mL · 1 mL.
+    result, logs = normalized_with_logs(
+        SolutionComponent(
+            name='X',
+            mass=802.4 * ureg('mg'),
+            volume=X['volume'],
+            density=X['density'],
+            molar_mass=X['molar_mass'],
+        )
+    )
+
+    assert [entry for entry in logs if entry['log_level'] == 'warning'] == []
+    assert result.mass.to('mg').magnitude == pytest.approx(802.4)
+    # n = m / M = 802.4 mg / 80 g/mol
+    assert result.amount_of_substance.to('mmol').magnitude == pytest.approx(10.03)
+
+
 def test_values_saved_by_version_1_0_7_or_earlier_are_accepted(mock_pubchem):
     archive = parse('tests/data/test_solution_legacy.archive.yaml')[0]
     with capture_logs() as logs:
