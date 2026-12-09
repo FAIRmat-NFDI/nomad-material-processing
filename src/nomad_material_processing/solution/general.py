@@ -1,4 +1,3 @@
-from collections import Counter
 from typing import TYPE_CHECKING
 
 from nomad.datamodel.data import (
@@ -34,7 +33,7 @@ from nomad.metainfo import (
 
 from nomad_material_processing import relations
 from nomad_material_processing.relations import (
-    derivable_quantities,
+    NotComputable,
     fraction_of,
     populated,
     relation,
@@ -72,10 +71,22 @@ configuration = config.get_plugin_entry_point(
 # entered values are logged.
 LOGGED_RELATION_EVENTS = ['disagreement']
 
-# A relation for fractions that add up to 1. Fractions of measured values do so only
-# within the precision of the measurements: 1 % of the whole, also for a small
-# fraction.
-fraction_relation = relation(group='context-dependent', atol=1e-2)
+# Fractions of measured values add up to 1 only within the precision of the
+# measurements: 1 % of the whole, also for a small fraction.
+FRACTION_ATOL = 1e-2
+
+# The values of a component that refer to the solution it is in. They are the
+# component's contribution: for a substance that several components bring, e.g. water
+# added directly and with a stock solution, the value of the substance is their sum.
+VALUES_IN_SOLUTION = [
+    'molarity',
+    'mass_concentration',
+    'molality',
+    'amount_per_solvent_volume',
+    'mole_fraction',
+    'mass_fraction',
+    'volume_fraction',
+]
 
 
 class SolutionCategory(EntryDataCategory):
@@ -203,9 +214,11 @@ class BaseSolutionComponent(Component):
 class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
     """
     A component added to the solution. Its values before mixing (mass, volume,
-    density, amount) describe it as weighed or pipetted; its values in the final
-    solution (concentrations, fractions) are derived by `Solution`. Entered values are
-    never changed.
+    density, amount) describe it as weighed or pipetted. Its values in the final
+    solution (concentrations, fractions) are its contribution to the solution: they
+    equal the values of its substance if no other component brings the same
+    substance; `Solution.solvents` and `Solution.solutes` list the sums per substance.
+    Entered values are never changed.
     """
 
     m_def = Section(
@@ -420,7 +433,7 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
     )
     pure_substance = SubSection(section_def=PubChemPureSubstanceSection)
 
-    @relation(group='component-dependent')
+    @relation
     def r1(self, solve_for):
         """m = ρ · V"""
         match solve_for:
@@ -431,7 +444,7 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
             case self.__class__.density:
                 return self.mass / self.volume
 
-    @relation(group='component-dependent')
+    @relation
     def r2(self, solve_for):
         """n = m / M"""
         match solve_for:
@@ -440,49 +453,43 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
             case self.__class__.mass:
                 return self.amount_of_substance * self.molar_mass
 
-    @relation(group='context-dependent')
+    @relation
     def r3(self, solve_for):
         """c = n / V_solution"""
         match solve_for:
             case self.__class__.molarity:
-                return self.amount_of_substance / self.m_parent.measured_volume
+                return self.amount_of_substance / self.solution_volume()
             case self.__class__.amount_of_substance:
-                return self.molarity * self.m_parent.measured_volume
+                return self.molarity * self.solution_volume()
 
-    @relation(group='context-dependent')
+    @relation
     def r4(self, solve_for):
         """γ = m / V_solution"""
         match solve_for:
             case self.__class__.mass_concentration:
-                return self.mass / self.m_parent.measured_volume
+                return self.mass / self.solution_volume()
             case self.__class__.mass:
-                return self.mass_concentration * self.m_parent.measured_volume
+                return self.mass_concentration * self.solution_volume()
 
-    @relation(group='context-dependent')
+    @relation
     def r5(self, solve_for):
         """b = n / Σ m_solvents"""
         match solve_for:
             case self.__class__.molality:
-                return self.amount_of_substance / total(
-                    s.mass for s in self.m_parent.solvents
-                )
+                return self.amount_of_substance / self.total_of_solvents('mass')
             case self.__class__.amount_of_substance:
-                return self.molality * total(s.mass for s in self.m_parent.solvents)
+                return self.molality * self.total_of_solvents('mass')
 
-    @relation(group='context-dependent')
+    @relation
     def r6(self, solve_for):
         """n / Σ V_solvents"""
         match solve_for:
             case self.__class__.amount_per_solvent_volume:
-                return self.amount_of_substance / total(
-                    s.volume for s in self.m_parent.solvents
-                )
+                return self.amount_of_substance / self.total_of_solvents('volume')
             case self.__class__.amount_of_substance:
-                return self.amount_per_solvent_volume * total(
-                    s.volume for s in self.m_parent.solvents
-                )
+                return self.amount_per_solvent_volume * self.total_of_solvents('volume')
 
-    @relation(group='context-dependent')
+    @relation
     def r7(self, solve_for):
         """x = n / Σ n"""
         match solve_for:
@@ -495,7 +502,7 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
                     self.mole_fraction, self.others('amount_of_substance')
                 )
 
-    @relation(group='context-dependent')
+    @relation
     def r8(self, solve_for):
         """w = m / Σ m"""
         match solve_for:
@@ -504,7 +511,7 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
             case self.__class__.mass:
                 return value_for_fraction(self.mass_fraction, self.others('mass'))
 
-    @relation(group='context-dependent')
+    @relation
     def r9(self, solve_for):
         """φ = V / Σ V (volumes before mixing)"""
         match solve_for:
@@ -513,52 +520,75 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
             case self.__class__.volume:
                 return value_for_fraction(self.volume_fraction, self.others('volume'))
 
-    @fraction_relation
+    @relation(atol=FRACTION_ATOL)
     def r10(self, solve_for):
         """x = 1 - Σ x_others"""
         match solve_for:
             case self.__class__.mole_fraction:
                 return rest_of_one(self.others('mole_fraction'))
 
-    @fraction_relation
+    @relation(atol=FRACTION_ATOL)
     def r11(self, solve_for):
         """w = 1 - Σ w_others"""
         match solve_for:
             case self.__class__.mass_fraction:
                 return rest_of_one(self.others('mass_fraction'))
 
-    @fraction_relation
+    @relation(atol=FRACTION_ATOL)
     def r12(self, solve_for):
         """φ = 1 - Σ φ_others"""
         match solve_for:
             case self.__class__.volume_fraction:
                 return rest_of_one(self.others('volume_fraction'))
 
+    def contributions(self) -> list['SolutionComponent']:
+        """What the component brings to a solution: itself, as one substance."""
+        return [self]
+
+    def solution(self) -> 'Solution | None':
+        """
+        The solution this section is in: as a component, as a substance of a
+        referenced solution, or in `solvents` or `solutes`. `None` elsewhere, e.g. in
+        a preparation step.
+        """
+        section = self.m_parent
+        while section is not None and not isinstance(section, Solution):
+            section = section.m_parent
+        return section
+
+    def solution_volume(self):
+        """The measured volume of the solution; not computable outside a solution."""
+        solution = self.solution()
+        if solution is None:
+            raise NotComputable
+        return solution.measured_volume
+
     def others(self, name: str) -> list:
-        """The values of `name` of the other solvents and solutes of the solution."""
-        entries = self.m_parent.solvents + self.m_parent.solutes
-        return [getattr(entry, name) for entry in entries if entry is not self]
+        """The values of `name` of all other contributions to the solution."""
+        return [
+            getattr(contribution, name)
+            for contribution in self.all_contributions()
+            if contribution is not self
+        ]
 
-    def substances_used(self) -> list['SolutionComponent']:
-        """
-        A copy of the component for `solvents` or `solutes`. An entered
-        `measured_concentration` serves there as its `molarity`, if that is empty.
-        """
-        copy = self.m_copy(deep=True)
-        if copy.molarity is None and copy.molar_concentration is not None:
-            copy.molarity = copy.molar_concentration.measured_concentration
-        return [copy]
+    def total_of_solvents(self, name: str):
+        """The sum of `name` over all contributions of solvents to the solution."""
+        return total(
+            getattr(contribution, name)
+            for contribution in self.all_contributions()
+            if contribution.component_role == 'Solvent'
+        )
 
-    def clear_values_in_solution(self) -> None:
+    def all_contributions(self) -> list['SolutionComponent']:
         """
-        Unsets the values that refer to the solution the component is in, such as
-        `molarity`, e.g. for a copy taken over into another solution.
+        All contributions to the solution this section is in. Not computable outside a
+        solution, or while the part used of a referenced solution is not known: sums
+        over the solution would miss its substances.
         """
-        for name in derivable_quantities(
-            self, 'context-dependent'
-        ) - derivable_quantities(self, 'component-dependent'):
-            setattr(self, name, None)
-        self.molar_concentration = None
+        solution = self.solution()
+        if solution is None or solution.parts_not_known():
+            raise NotComputable
+        return solution.contributions()
 
     def calculate_molar_concentration(
         self, volume: Quantity, logger: 'BoundLogger' = None
@@ -583,8 +613,9 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
     def normalize(self, archive: 'EntryArchive', logger: 'BoundLogger') -> None:
         """
         Looks up the substance in PubChem if only its name is given and derives the
-        missing values of mass, volume, density and amount of substance. Entered
-        values are never changed.
+        missing values from the relations; in a solution, the solution derives them.
+        An entered `measured_concentration` serves as `molarity` if that is empty.
+        Entered values are never changed.
 
         Args:
             archive (EntryArchive): A NOMAD archive.
@@ -599,17 +630,18 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
             if molar_mass is None:
                 molar_mass = molar_mass_of(self.pure_substance, logger)
             self.molar_mass = molar_mass
-        relations.derive_values(
-            self,
-            entered,
-            logger,
-            group='component-dependent',
-            log_events=LOGGED_RELATION_EVENTS,
-        )
+        if self.molarity is None and self.molar_concentration is not None:
+            self.molarity = self.molar_concentration.measured_concentration
+        # In a solution, some values need the other components, e.g. fractions, so the
+        # solution derives the values of all of them together.
+        if self.solution() is None:
+            relations.derive_values(
+                self, entered, logger, log_events=LOGGED_RELATION_EVENTS
+            )
         if self.molar_mass is None and self.mass and not self.amount_of_substance:
             logger.warning(
-                f'Could not calculate moles of the "{self.name}" as molecular '
-                'mass is missing.'
+                f'The amount of substance of "{self.name}" is not derived: enter '
+                'its molar mass, or a substance name that PubChem finds.'
             )
         super().normalize(archive, logger)
 
@@ -720,6 +752,8 @@ class Solution(CompositeSystem, EntryData):
         section_def=SolutionComponent,
         description="""
         The term applied to the whole initial liquid phase containing the extractant.
+        Derived: one entry per substance, with the sums of the contributions of all
+        components that bring it.
         """,
         repeats=True,
     )
@@ -728,7 +762,8 @@ class Solution(CompositeSystem, EntryData):
         section_def=SolutionComponent,
         description="""
         The minor component of a solution which is regarded as having been dissolved
-        by the solvent.
+        by the solvent. Derived: one entry per substance, with the sums of the
+        contributions of all components that bring it.
         """,
         repeats=True,
     )
@@ -759,9 +794,9 @@ class Solution(CompositeSystem, EntryData):
 
     def normalize(self, archive: 'EntryArchive', logger: 'BoundLogger') -> None:
         """
-        Derives the missing values of the solution and its components: the totals of
-        the solution, the list of its substances (`solvents`, `solutes`) and their
-        concentrations and fractions. Entered values are never changed.
+        Derives the missing values of the solution and of the contributions of its
+        components, then lists the resulting substances in `solvents` and `solutes`.
+        Entered values are never changed.
 
         Args:
             archive (EntryArchive): A NOMAD archive.
@@ -770,51 +805,19 @@ class Solution(CompositeSystem, EntryData):
         # What was entered, before anything is derived: only these values are kept
         # when entered values do not agree.
         entered = populated(self)
-        entered_components = [populated(component) for component in self.components]
-
-        # The steps feed each other: step 3 can give a component its mass, e.g. from
-        # an entered concentration, and that mass completes the totals of step 1. So
-        # they run in rounds until a round adds no value. (Each step applies its
-        # relations until none can add a value; this loop does the same across the
-        # steps.) Messages of earlier rounds can be premature, e.g. about a mass that
-        # a later round derives, so only a last round, which adds nothing, logs.
-        last_round = False
-        while True:
-            known = [populated(section) for section in [self, *self.components]]
-            round_logger = logger if last_round else None
-
-            # 1. Totals of the solution (mass, density, volume): concentrations need
-            #    the volume of the solution, fractions the sums over its substances.
-            self.derive_totals(entered, round_logger)
-            # 2. One entry per substance in `solvents` and `solutes`: concentrations
-            #    are values of a substance, which may come from several components,
-            #    e.g. water added directly and with a stock solution.
-            sources = self.list_substances(round_logger)
-            # 3. Concentrations and fractions of each substance, and what they give
-            #    the components they come from.
-            self.derive_values_in_solution(sources, entered_components, round_logger)
-
-            if last_round:
-                break
-            last_round = known == [
-                populated(section) for section in [self, *self.components]
-            ]
-
-        # TODO check if the elemental_composition is adjusted based on the volume used
-        # of the starter solutions
-        self.elemental_composition = []
-        super().normalize(archive, logger)
-
-    def derive_totals(self, entered: set[str], logger: 'BoundLogger | None') -> None:
-        """
-        Step 1: the volume before mixing, and mass, density and `measured_volume` of
-        the solution from its relations.
-        """
         self.calculate_volume(logger)
+
+        # The totals of the solution and the values of every contribution in it feed
+        # each other, e.g. an entered concentration gives a component its mass, which
+        # completes the mass of the solution; so they are derived together.
+        contributions = self.contributions()
         relations.derive_values(
-            self, entered, logger, log_events=LOGGED_RELATION_EVENTS
+            [self, *contributions],
+            [entered, *(populated(contribution) for contribution in contributions)],
+            logger,
+            log_events=LOGGED_RELATION_EVENTS,
         )
-        if logger and self.mass is None:
+        if self.mass is None:
             for number, component in enumerate(self.components, start=1):
                 if component.mass is None:
                     logger.warning(
@@ -822,30 +825,46 @@ class Solution(CompositeSystem, EntryData):
                         f'known: the mass of "{self.name}" is not derived.'
                     )
 
-    def list_substances(self, logger: 'BoundLogger | None') -> Counter:
-        """
-        Step 2: fills `solvents` and `solutes` with every component, and with the
-        solvents and solutes of each referenced solution scaled to the part used; if
-        that part is not known for one of them, both lists stay empty. Entries of the
-        same PubChem compound are combined.
+        self.list_substances(logger)
+        legacy_volume = self.measured_volume or self.calculated_volume
+        for section in [*self.components, *self.solvents, *self.solutes]:
+            if isinstance(section, SolutionComponent):
+                section.calculate_molar_concentration(legacy_volume)
 
-        Returns:
-            Counter: The number of sources of each PubChem CID before combining.
-        """
-        self.solvents, self.solutes = [], []
-        for component in self.components:
-            for entry in component.substances_used():
-                if entry.component_role == 'Solvent':
-                    self.solvents.append(entry)
-                else:
-                    self.solutes.append(entry)
+        # TODO check if the elemental_composition is adjusted based on the volume used
+        # of the starter solutions
+        self.elemental_composition = []
+        super().normalize(archive, logger)
 
-        unknown = [
+    def contributions(self) -> list[SolutionComponent]:
+        """
+        Everything that brings a substance to the solution: each pure component, and
+        each substance of a referenced solution (see
+        `SolutionComponentReference.substances`).
+        """
+        return [
+            contribution
+            for component in self.components
+            for contribution in component.contributions()
+        ]
+
+    def parts_not_known(self) -> list[str]:
+        """The names of the referenced solutions whose part used is not known."""
+        return [
             component.name
             for component in self.components
             if isinstance(component, SolutionComponentReference)
             and component.fraction_used is None
         ]
+
+    def list_substances(self, logger: 'BoundLogger | None') -> None:
+        """
+        Fills `solvents` and `solutes` with the resulting substances: one entry per
+        PubChem compound and role, with the sums of its contributions. A contribution
+        without PubChem CID is listed on its own. Both lists stay empty while the part
+        used of a referenced solution is not known.
+        """
+        unknown = self.parts_not_known()
         if unknown:
             self.solvents, self.solutes = [], []
             if logger:
@@ -854,51 +873,15 @@ class Solution(CompositeSystem, EntryData):
                     'is not known: enter the mass or volume of the portion. Solvents '
                     'and solutes of the solution are not derived.'
                 )
-
-        sources = Counter(pub_chem_cid(entry) for entry in self.solvents + self.solutes)
-        self.solvents = self.combine_components(self.solvents)
-        self.solutes = self.combine_components(self.solutes)
-        return sources
-
-    def derive_values_in_solution(
-        self,
-        sources: Counter,
-        entered_components: list[set[str]],
-        logger: 'BoundLogger | None',
-    ) -> None:
-        """
-        Step 3: the concentrations and fractions of the solvents and solutes, from the
-        relations of the group 'context-dependent'. They, and the amount, mass and
-        volume they give, are copied to the component an entry comes from, where they
-        are empty there, and the component derives its other values from them. An entry
-        with several sources (see `list_substances`), e.g. water added directly and
-        from a referenced solution, is left out: its values do not belong to one
-        component.
-        """
-        entries = self.solvents + self.solutes
-        legacy_volume = self.measured_volume or self.calculated_volume
-        for section in [*self.components, *entries]:
-            if isinstance(section, SolutionComponent):
-                section.calculate_molar_concentration(legacy_volume)
-
-        entered_in_solution = [populated(entry) for entry in entries]
-        relations.derive_values(
-            entries,
-            entered_in_solution,
-            logger,
-            group='context-dependent',
-            log_events=LOGGED_RELATION_EVENTS,
-        )
-
-        by_cid = {pub_chem_cid(entry): entry for entry in entries}
-        for component, entered in zip(self.components, entered_components):
-            cid = pub_chem_cid(component)
-            if cid is None or sources[cid] != 1:
-                continue
-            for name in derivable_quantities(component, 'context-dependent'):
-                if getattr(component, name) is None:
-                    setattr(component, name, getattr(by_cid[cid], name))
-            relations.derive_values(component, entered, group='component-dependent')
+            return
+        by_substance = {}
+        for contribution in self.contributions():
+            cid = pub_chem_cid(contribution)
+            key = (contribution.component_role, cid if cid else id(contribution))
+            by_substance.setdefault(key, []).append(contribution)
+        substances = [self.sum_of(group) for group in by_substance.values()]
+        self.solvents = [s for s in substances if s.component_role == 'Solvent']
+        self.solutes = [s for s in substances if s.component_role != 'Solvent']
 
     def calculate_volume(self, logger: 'BoundLogger' = None) -> None:
         """
@@ -923,42 +906,22 @@ class Solution(CompositeSystem, EntryData):
             self.calculated_volume = None
 
     @staticmethod
-    def combine_components(
-        component_list: list[SolutionComponent], logger: 'BoundLogger' = None
-    ) -> list[SolutionComponent]:
+    def sum_of(contributions: list[SolutionComponent]) -> SolutionComponent:
         """
-        Combines the entries of the same PubChem compound into one, so that `solvents`
-        and `solutes` list each substance once, with its totals in the solution. A
-        substance can enter a solution more than once: added twice as a component,
-        added directly and with a stock solution (e.g. water to dilute salt water), or
-        with two stock solutions that both contain it.
-
-        Mass, volume and amount of substance are summed; a sum is left empty if a term
-        is missing. Values that refer to the solution, such as `molarity`, are unset
-        on a combined entry, as they belonged to one share only. Entries without
-        PubChem CID cannot be matched and are kept as they are.
-
-        Args:
-            component_list (list): A list of `SolutionComponent` instances.
-            logger (BoundLogger): Not used; kept for existing callers.
+        One substance from its contributions: a copy of the first, with the sums of
+        the mass, volume, amount and the values in the solution. A sum stays empty if
+        a term is missing.
         """
-        combined, without_cid = {}, []
-        for component in component_list:
-            cid = pub_chem_cid(component)
-            if cid is None:
-                without_cid.append(component.m_copy(deep=True))
-            elif cid not in combined:
-                combined[cid] = component.m_copy(deep=True)
-            else:
-                entry = combined[cid]
-                for name in ['mass', 'volume', 'amount_of_substance']:
-                    try:
-                        value = total([getattr(entry, name), getattr(component, name)])
-                    except TypeError:
-                        value = None
-                    setattr(entry, name, value)
-                entry.clear_values_in_solution()
-        return [*combined.values(), *without_cid]
+        substance = contributions[0].m_copy(deep=True)
+        if len(contributions) > 1:
+            for name in ['mass', 'volume', 'amount_of_substance', *VALUES_IN_SOLUTION]:
+                try:
+                    value = total(getattr(c, name) for c in contributions)
+                except TypeError:
+                    value = None
+                setattr(substance, name, value)
+            substance.molar_concentration = None
+        return substance
 
 
 class SolutionReference(CompositeSystemReference):
@@ -979,7 +942,10 @@ class SolutionReference(CompositeSystemReference):
 class SolutionComponentReference(SystemComponent, BaseSolutionComponent):
     """
     A portion of another solution used as a component, given by its mass, volume or
-    `fraction_used`.
+    `fraction_used`. The referenced solution stays one component: its solvents and
+    solutes are listed in `substances`, each with its share and its contribution to
+    this solution, and are counted with the other components in `solvents` and
+    `solutes` of this solution.
     """
 
     m_def = Section(
@@ -1042,6 +1008,18 @@ class SolutionComponentReference(SystemComponent, BaseSolutionComponent):
         ),
     )
 
+    substances = SubSection(
+        section_def=SolutionComponent,
+        description="""
+        Derived: the solvents and solutes of the referenced solution in the part used,
+        e.g. 2 g of sodium chloride from a fifth of a stock solution with 10 g. Each
+        has its share (mass, volume, amount of substance) and its contribution to the
+        concentrations and fractions of this solution. Empty while `fraction_used` is
+        not known.
+        """,
+        repeats=True,
+    )
+
     @relation
     def r1(self, solve_for):
         """m = ρ · V (ρ: density of the referenced solution)"""
@@ -1060,29 +1038,38 @@ class SolutionComponentReference(SystemComponent, BaseSolutionComponent):
             case self.__class__.fraction_used:
                 return (self.mass / self.system.mass).to('').magnitude
 
-    def substances_used(self) -> list[SolutionComponent]:
+    def contributions(self) -> list[SolutionComponent]:
+        """What the portion brings to a solution: its substances."""
+        return list(self.substances)
+
+    def substances_brought(self) -> list[SolutionComponent]:
         """
         Copies of the solvents and solutes of the referenced solution, scaled to the
-        part of it that is used; empty if that part is not known.
+        part used; empty if that part is not known. Their values in the referenced
+        solution, e.g. its molarity, are left out: in this solution they are derived
+        anew.
         """
         if self.fraction_used is None:
             return []
         copies = []
-        for entry in self.system.solvents + self.system.solutes:
-            copy = entry.m_copy(deep=True)
+        for substance in self.system.solvents + self.system.solutes:
+            copy = substance.m_copy(deep=True)
             for name in ['mass', 'volume', 'amount_of_substance']:
                 value = getattr(copy, name)
                 if value is not None:
                     setattr(copy, name, value * self.fraction_used)
-            copy.clear_values_in_solution()
+            for name in VALUES_IN_SOLUTION:
+                setattr(copy, name, None)
+            copy.molar_concentration = None
             copies.append(copy)
         return copies
 
     def normalize(self, archive: 'EntryArchive', logger: 'BoundLogger') -> None:
         """
-        Takes the name of the referenced solution if none is given and derives the
-        missing mass, volume and `fraction_used` from the referenced solution.
-        Entered values are never changed.
+        Takes the name of the referenced solution if none is given, derives the
+        missing mass, volume and `fraction_used` from the referenced solution, and
+        lists the substances of the part used in `substances`. Entered values are never
+        changed.
 
         Args:
             archive (EntryArchive): A NOMAD archive.
@@ -1099,6 +1086,7 @@ class SolutionComponentReference(SystemComponent, BaseSolutionComponent):
                 logger.warning(
                     f'More of "{self.name}" is used than the solution contains.'
                 )
+            self.substances = self.substances_brought()
         super().normalize(archive, logger)
 
 

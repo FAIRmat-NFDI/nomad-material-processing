@@ -20,7 +20,7 @@ from nomad_material_processing.relations import relation
 
 
 class SolutionComponent(...):
-    @relation(group='component-dependent')
+    @relation
     def r1(self, solve_for):
         """m = ρ · V"""
         match solve_for:
@@ -107,7 +107,7 @@ Its arguments:
 
 | Argument | Meaning |
 | --- | --- |
-| `section` | The section whose relations are applied, usually `self`. A list of sections whose relations depend on each other can be passed instead; see [Groups](#groups). |
+| `section` | The section whose relations are applied, usually `self`. A list of sections whose relations depend on each other can be passed instead; see [Several sections](#several-sections). |
 | `entered` | The names of the quantities the user entered, taken with `populated(self)` before anything is written. Only these values are kept when values disagree. With a list of sections, a list of such sets. |
 | `logger` | The logger of `normalize`; optional. |
 | `group` | Apply only the relations of this group; all relations if `None`. |
@@ -172,9 +172,7 @@ from nomad_material_processing.relations import populated
 def normalize(self, archive, logger):
     entered = populated(self)
     ...  # values that are not relations, e.g. a lookup in a database
-    relations.derive_values(
-        self, entered, logger, group='component-dependent', log_events=['disagreement']
-    )
+    relations.derive_values(self, entered, logger, log_events=['disagreement'])
     super().normalize(archive, logger)
 ```
 
@@ -193,27 +191,35 @@ In this plugin, `SolutionComponent` derives its mass, volume, density and amount
 substance this way, and `Solution` its mass, density and volume; the relations of
 each section are listed in [Schemas](schemas.md#solutions).
 
-## Groups
-
-`@relation(group='context-dependent')` puts a relation into a group, and
-`derive_values(..., group=...)` applies only that group; without a group it applies
-all relations of the section. Groups are useful when a relation depends on values
-that another section derives later. A solution component, for example, is normalized
-before its solution: it applies the group `component-dependent` itself, whose
-relations read only its own values, and the solution applies the group
-`context-dependent`, whose relations also read the solution or the other components,
-once these are known.
-
-Groups also limit what a disagreement unsets: only the derived values of the group
-applied. Relations that share no quantities, and so cannot affect each other, can be
-put into separate groups, so that a disagreement in one group keeps the values
-derived in the other.
+## Several sections
 
 When the relations of several sections depend on each other, as the mole fractions of
 all components of a solution do, pass them together: `derive_values(sections,
-entered, logger, group)` with a list of sections and a list of their entered sets
-applies the relations in passes over all sections until none of them changes, and
-reports disagreements once.
+entered, logger)` with a list of sections and a list of their entered sets applies
+the relations in passes over all sections until none of them changes, and reports
+disagreements once per section. Each section brings the relations of its own class.
+
+A section that plays a different role, and so needs other relations, is a different
+class; the class says which relations apply, so no caller has to choose them. A
+relation that reads its context, e.g. the solution a component is in, raises
+`NotComputable` where that context is missing, so the same class also works on its
+own.
+
+## Groups
+
+`@relation(group='...')` puts a relation into a group, and
+`derive_values(..., group=...)` applies only the relations of that group; without a
+group it applies all relations. Groups are for choices within one role, made by the
+caller:
+
+- **Alternative models** of the same quantity that must not be applied together,
+  e.g. a film thickness from the deposition rate or from a quartz crystal
+  microbalance.
+- **A subset on purpose,** e.g. recomputing only the concentrations for a new final
+  volume.
+- **Independent families** of relations in one section: a disagreement unsets only
+  the derived values of the group applied, so a wrong value in one family keeps the
+  values derived in the other.
 
 ## Example: a new relation
 

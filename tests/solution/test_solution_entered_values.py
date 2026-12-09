@@ -197,7 +197,7 @@ def test_molar_mass_sources(
             },
             'do not agree',
         ),
-        ({'mass': X['mass']}, 'molecular mass is missing'),
+        ({'mass': X['mass']}, 'enter its molar mass'),
     ],
     ids=['m ≠ ρ · V', 'n ≠ m / M', 'no molar mass'],
 )
@@ -514,10 +514,10 @@ def test_values_in_the_solution_are_shown_on_the_components(mock_pubchem):
     assert dmf.mole_fraction == pytest.approx(0.9281, rel=1e-3)
 
 
-def test_values_of_a_substance_from_two_sources_are_not_shown_on_the_component(
+def test_a_component_shows_its_contribution_to_a_substance_from_two_sources(
     mock_pubchem,
 ):
-    # The water of the solution comes from the added water and from the salt water.
+    # 100 g of water added directly, and 100 g with a fifth of the salt water.
     result, _ = normalized_with_logs(
         Solution(
             measured_volume=200 * ureg('mL'),
@@ -531,8 +531,10 @@ def test_values_of_a_substance_from_two_sources_are_not_shown_on_the_component(
         )
     )
 
-    assert result.solvents[0].molarity is not None
-    assert result.components[1].molarity is None
+    water_added, water_in_solution = result.components[1], result.solvents[0]
+    assert water_in_solution.molarity.to('mol/L').magnitude == pytest.approx(
+        2 * water_added.molarity.to('mol/L').magnitude, rel=1e-3
+    )
 
 
 def test_measured_concentration_serves_as_molarity(mock_pubchem):
