@@ -15,26 +15,26 @@ class Rectangle(MSection):
     perimeter = Quantity(type=float, unit='m')
 
     # Lengths measured with a ruler: A = w · h holds within 1 %.
-    @relation('area', 'width', 'height', rtol=1e-2)
+    @relation(rtol=1e-2)
     def r1(self, solve_for):
         """A = w · h"""
         match solve_for:
-            case 'area':
+            case Rectangle.area:
                 return self.width * self.height
-            case 'width':
+            case Rectangle.width:
                 return self.area / self.height
-            case 'height':
+            case Rectangle.height:
                 return self.area / self.width
 
-    @relation('perimeter', 'width', 'height')
+    @relation
     def r2(self, solve_for):
         """P = 2 · (w + h)"""
         match solve_for:
-            case 'perimeter':
+            case Rectangle.perimeter:
                 return 2 * (self.width + self.height)
-            case 'width':
+            case Rectangle.width:
                 return self.perimeter / 2 - self.height
-            case 'height':
+            case Rectangle.height:
                 return self.perimeter / 2 - self.width
 
 
@@ -93,16 +93,15 @@ def test_nothing_is_logged_unless_requested():
     assert logs == []
 
 
-def test_two_values_of_one_quantity_are_named_in_the_warning():
-    # The width is 6 / 3 = 2 m from A = w · h,
-    # but 12 / 2 - 3 = 3 m from P = 2 · (w + h).
+def test_a_value_derived_by_another_relation_is_named_in_the_warning():
+    # The width is 6 / 3 = 2 m from A = w · h, so P = 2 · (2 m + 3 m) = 10 m,
+    # but 12 m are entered.
     rectangle, logs = derived(area=6.0, height=3.0, perimeter=12.0)
 
     assert rectangle.width is None
     [warning] = messages(logs, 'warning')
-    assert 'width is' in warning
-    for text in ['2 m', '3 m', 'A = w · h', 'P = 2 · (w + h)']:
-        assert text in warning
+    assert 'P = 2 · (w + h) is off by 17 %' in warning
+    assert 'width = 2 m from A = w · h' in warning
 
 
 def test_derived_values_are_logged_on_request():
@@ -117,5 +116,4 @@ def test_values_that_cannot_be_derived_are_logged_on_request():
     _, logs = derived(log_events=('not_derived',), width=2.0)
 
     [info] = messages(logs, 'info')
-    assert 'area (A = w · h needs height)' in info
-    assert 'perimeter (P = 2 · (w + h) needs height)' in info
+    assert 'cannot be derived: area, height, perimeter.' in info

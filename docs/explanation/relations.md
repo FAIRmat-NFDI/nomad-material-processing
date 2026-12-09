@@ -9,34 +9,42 @@ the schema itself, instead of being spread over conditions in `normalize`.
 
 ## Writing a relation
 
-A relation is a method of the section, marked with the decorator `@relation`, which
-lists the quantities the equation connects. In this plugin relations are named `r1`,
-`r2`, … in the order of the class; the name itself has no meaning. The method
-receives the name of the quantity to solve for and returns its value; it never writes
-anything. Its docstring is the equation, which is used in warnings.
+A relation is a method of the section, marked with the decorator `@relation`. In this
+plugin relations are named `r1`, `r2`, … in the order of the class; the name itself
+has no meaning. The method receives the definition of the quantity to solve for and
+returns its value; it never writes anything. Its docstring is the equation, which is
+used in warnings.
 
 ```py
 from nomad_material_processing.relations import relation
 
 
 class SolutionComponent(...):
-    @relation('mass', 'volume', 'density', group='before mixing')
+    @relation(group='component-dependent')
     def r1(self, solve_for):
         """m = ρ · V"""
         match solve_for:
-            case 'mass':
+            case self.__class__.mass:
                 return self.density * self.volume
-            case 'volume':
+            case self.__class__.volume:
                 return self.mass / self.density
-            case 'density':
+            case self.__class__.density:
                 return self.mass / self.volume
 ```
 
 Rules:
 
-- **One `case` per listed quantity.** Every quantity in the decorator can be the one
-  that is missing, so every one needs its rearrangement. A missing `case` raises a
-  `ValueError`.
+- **The `case` labels name what the relation may set.** `derive_values` fills in, and
+  unsets after a disagreement, only the quantities with a `case`. A quantity the
+  relation only reads, e.g. the component masses in m = Σ m_i, gets no `case`; the
+  relation is still checked with it. The first `case` stands for the equation when
+  the relation is checked.
+- **Each label is `self.__class__.<quantity>` or `<ClassName>.<quantity>`,** the
+  definition of the quantity, so that an IDE can go to it and rename it. The name must
+  be the quantity's own name, not an alias. `<ClassName>.<quantity>` is the definition
+  of that class: in a subclass that redefines the quantity it no longer matches, which
+  raises a `ValueError`; `self.__class__` always matches. A label of another form, or
+  one that is not a quantity of the section, raises a `ValueError` too.
 - **Missing inputs need no checks.** If an input is `None`, Python raises a
   `TypeError` (`None * ...`) or a `ZeroDivisionError`; both mean "not computable yet",
   and the relation is tried again in the next pass.
@@ -44,29 +52,31 @@ Rules:
   where the part of a total is computed.
 - **Values of other sections are inputs only.** A relation may read values of other
   sections, e.g. `self.system.density` or `self.m_parent.measured_volume`, but it is
-  only used to set the quantities listed in its decorator, which belong to its own
+  only used to set the quantities in its `case` labels, which belong to its own
   section.
 - **Sums** use `total(...)` from `nomad_material_processing.utils`, which counts a
   missing term as "not computable" instead of summing the known terms:
 
   ```py
-  @relation('mass')
+  @relation
   def r1(self, solve_for):
       """m = Σ m_i"""
       match solve_for:
-          case 'mass':
+          case self.__class__.mass:
               return total(component.mass for component in self.components)
   ```
 
 - **Unitless results** of a ratio are converted with `.to('').magnitude`: pint keeps
   g/kg as the unit of a ratio, and a quantity without unit would store 200 for 0.2.
-- **A tolerance for measured values.** By default, values agree with a relation only
-  up to rounding (`RTOL`, 10⁻⁶). A relation whose quantities are often all measured,
-  each on its own, needs the precision of those measurements, e.g. 1 % for a weighed
-  mass, a pipetted volume and a density from the literature:
+- **Tolerances.** Values agree with a relation if the first quantity in its `case`
+  labels and the value the relation gives for it differ by at most `rtol`, relative
+  to the larger of the two. The default, `DEFAULT_RTOL` = 1 %, suits values that are
+  measured each on its own, e.g. a weighed mass, a pipetted volume and a density from
+  the literature. A quantity that can be zero needs an absolute tolerance as well,
+  in its unit, because near zero any relative difference is large:
 
   ```py
-  @relation('mass', 'volume', 'density', rtol=1e-2)
+  @relation(rtol=1e-3, atol=1e-6 * ureg.mol)
   ```
 
 ## What `derive_values` does
@@ -124,25 +134,19 @@ in `log_events`:
 | `'disagreement'` | warning | `The entered values of "X" do not agree: m = ρ · V is off by 12 %, tolerance 1 %. Entered: density=800 g/l, mass=900 mg, volume=1 ml. No values were derived.` |
 | `'deviation'` | info | `Values of "X" differ within the tolerance of their relations: m = ρ · V is off by 0.3 %, tolerance 1 %.` |
 | `'derived'` | info | `Derived values of "Rectangle": height = 3 m (A = w · h).` |
-| `'not_derived'` | info | `Values of "Rectangle" that cannot be derived: area (A = w · h needs height).` |
+| `'not_derived'` | info | `Values of "Rectangle" that cannot be derived: area, height.` |
 
-A disagreement is reported in one message per section. A relation can fail in two
-ways, and the message says which:
+A disagreement is reported in one message per section. It names each equation that
+does not hold, compared on its first quantity, and the values other relations derived
+for it, e.g. the mass of a solution from the sum of its components when it is checked
+against density and volume:
+`m = ρ · V is off by 10 %, tolerance 1 % (mass = 1.405 g from m = Σ m_i)`.
+Entered values contradict each other in both cases, directly or through a derived
+value.
 
-- **The entered values of one relation do not agree**, as in the example above. The
-  message names the equation that does not hold.
-- **Two relations give a quantity different values**, e.g. the mass of a solution
-  from the sum of its components and from its density and volume. The message names
-  both values and both relations:
-  `mass is 1.405 g from m = Σ m_i but 1.568 g from m = ρ · V (off by 10 %, tolerance 1 %)`.
-
-Both are reported at the same level: in both, entered values contradict each other,
-directly or through a derived value.
-
-`derive_values` keeps no state between calls: a value that is set but not in the
-entered set counts as derived. A call that logs therefore reports all derived values,
-also those an earlier call without a logger derived. To report them once, log only in
-the last call, as `derive_values` itself does across its passes.
+`derive_values` remembers which relation set a value only during one call. The
+`'derived'` message of a call lists the values set in that call; values an earlier
+call derived are not repeated.
 
 ## Using relations in a schema
 
@@ -158,7 +162,7 @@ def normalize(self, archive, logger):
     entered = populated(self)
     ...  # values that are not relations, e.g. a lookup in a database
     relations.derive_values(
-        self, entered, logger, group='before mixing', log_events=['disagreement']
+        self, entered, logger, group='component-dependent', log_events=['disagreement']
     )
     super().normalize(archive, logger)
 ```
@@ -180,12 +184,14 @@ each section are listed in [Schemas](schemas.md#solutions).
 
 ## Groups
 
-`@relation(..., group='in solution')` puts a relation into a group, and
+`@relation(group='context-dependent')` puts a relation into a group, and
 `derive_values(..., group=...)` applies only that group; without a group it applies
 all relations of the section. Groups are useful when a relation depends on values
 that another section derives later. A solution component, for example, is normalized
-before its solution: it applies the group `before mixing` itself, and the solution
-applies the group `in solution` to it once the volume of the solution is known.
+before its solution: it applies the group `component-dependent` itself, whose
+relations read only its own values, and the solution applies the group
+`context-dependent`, whose relations also read the solution or the other components,
+once these are known.
 
 Groups also limit what a disagreement unsets: only the derived values of the group
 applied. Relations that share no quantities, and so cannot affect each other, can be
@@ -211,18 +217,18 @@ from nomad_material_processing.relations import populated, relation
 
 
 class Gas(...):
-    @relation('amount_of_substance', 'pressure', 'volume', 'temperature')
+    @relation
     def r1(self, solve_for):
         """p · V = n · R · T"""
         R = ureg.molar_gas_constant
         match solve_for:
-            case 'amount_of_substance':
+            case self.__class__.amount_of_substance:
                 return self.pressure * self.volume / (R * self.temperature)
-            case 'pressure':
+            case self.__class__.pressure:
                 return self.amount_of_substance * R * self.temperature / self.volume
-            case 'volume':
+            case self.__class__.volume:
                 return self.amount_of_substance * R * self.temperature / self.pressure
-            case 'temperature':
+            case self.__class__.temperature:
                 return self.pressure * self.volume / (self.amount_of_substance * R)
 
     def normalize(self, archive, logger):

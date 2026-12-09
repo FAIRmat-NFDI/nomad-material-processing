@@ -35,8 +35,8 @@ from nomad.metainfo import (
 from nomad_material_processing import relations
 from nomad_material_processing.relations import (
     NotComputable,
+    derivable_quantities,
     populated,
-    quantities_of,
     relation,
 )
 from nomad_material_processing.solution.utils import (
@@ -73,9 +73,9 @@ LOGGED_RELATION_EVENTS = ['disagreement']
 
 # Solutions are described with measured values: weighed masses, pipetted volumes,
 # densities from the literature. Values that are measured independently agree only
-# within the precision of these measurements, so this is the tolerance of all relations
-# of a solution, and of the check that fractions add up to 1.
-MEASURED_RTOL = 1e-2
+# within the precision of these measurements. The default tolerance of relations is
+# made for this; the check that fractions add up to 1 uses it as well.
+MEASURED_RTOL = relations.DEFAULT_RTOL
 
 
 class SolutionCategory(EntryDataCategory):
@@ -250,10 +250,11 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
     mass = Quantity(
         type=float,
         description="""
-        Before mixing: the mass of the component as added, without the container.
-        Entered, or derived from `volume` and `density`, or from `amount_of_substance`
-        and the molar mass (see `molar_mass`), or from a concentration or fraction in
-        the final solution. An entered value is never replaced.
+        Invariant (before and after mixing): the mass of the component as added,
+        without the container. Entered, or derived from `volume` and `density`, or from
+        `amount_of_substance` and the molar mass (see `molar_mass`), or from a
+        concentration or fraction in the final solution. An entered value is never
+        replaced.
         """,
         a_eln=ELNAnnotation(
             component='NumberEditQuantity',
@@ -266,9 +267,9 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
         link='https://doi.org/10.1351/goldbook.A00297',
         type=float,
         description="""
-        Before mixing: the amount of substance of the component as added. Entered, or
-        derived from `mass` and the molar mass (see `molar_mass`), or from a
-        concentration or fraction in the final solution.
+        Invariant (before and after mixing): the amount of substance of the component
+        as added. Entered, or derived from `mass` and the molar mass (see
+        `molar_mass`), or from a concentration or fraction in the final solution.
         """,
         a_eln=ELNAnnotation(
             component='NumberEditQuantity',
@@ -293,12 +294,12 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
     molar_mass = Quantity(
         type=float,
         description="""
-        Before mixing: the molar mass of the substance, used to convert between `mass`
-        and `amount_of_substance`. Entered, or taken from `pure_substance.molar_mass`
-        (PubChem molecular weight, natural isotope abundance). If that is missing,
-        `pure_substance.molecular_mass` (PubChem exact mass of the most abundant
-        isotopes) times the Avogadro constant is used. An entered value is never
-        replaced.
+        Invariant (before and after mixing): the molar mass of the substance, used to
+        convert between `mass` and `amount_of_substance`. Entered, or taken from
+        `pure_substance.molar_mass` (PubChem molecular weight, natural isotope
+        abundance). If that is missing, `pure_substance.molecular_mass` (PubChem exact
+        mass of the most abundant isotopes) times the Avogadro constant is used. An
+        entered value is never replaced.
         """,
         a_eln=ELNAnnotation(
             component='NumberEditQuantity',
@@ -366,9 +367,9 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
     mole_fraction = Quantity(
         type=float,
         description="""
-        In the final solution: the amount of substance of the component divided by the
-        sum over all components. Entered, or derived when the amounts of all components
-        are known.
+        Invariant (before and after mixing): the amount of substance of the component
+        divided by the sum over all components. Entered, or derived when the amounts of
+        all components are known.
         """,
         a_eln=ELNAnnotation(
             component='NumberEditQuantity',
@@ -379,8 +380,9 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
     mass_fraction = Quantity(
         type=float,
         description="""
-        In the final solution: the mass of the component divided by the sum over all
-        components. Entered, or derived when the masses of all components are known.
+        Invariant (before and after mixing): the mass of the component divided by the
+        sum over all components. Entered, or derived when the masses of all components
+        are known.
         """,
         a_eln=ELNAnnotation(
             component='NumberEditQuantity',
@@ -406,104 +408,93 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
     molar_concentration = SubSection(section_def=MolarConcentration)
     pure_substance = SubSection(section_def=PubChemPureSubstanceSection)
 
-    @relation('mass', 'volume', 'density', group='before mixing', rtol=MEASURED_RTOL)
+    @relation(group='component-dependent')
     def r1(self, solve_for):
         """m = ρ · V"""
         match solve_for:
-            case 'mass':
+            case self.__class__.mass:
                 return self.density * self.volume
-            case 'volume':
+            case self.__class__.volume:
                 return self.mass / self.density
-            case 'density':
+            case self.__class__.density:
                 return self.mass / self.volume
 
-    @relation('amount_of_substance', 'mass', group='before mixing', rtol=MEASURED_RTOL)
+    @relation(group='component-dependent')
     def r2(self, solve_for):
         """n = m / M"""
         match solve_for:
-            case 'amount_of_substance':
+            case self.__class__.amount_of_substance:
                 return self.mass / self.molar_mass
-            case 'mass':
+            case self.__class__.mass:
                 return self.amount_of_substance * self.molar_mass
 
-    @relation(
-        'molarity', 'amount_of_substance', group='in solution', rtol=MEASURED_RTOL
-    )
+    @relation(group='context-dependent')
     def r3(self, solve_for):
         """c = n / V_solution"""
         match solve_for:
-            case 'molarity':
+            case self.__class__.molarity:
                 return self.amount_of_substance / self.m_parent.measured_volume
-            case 'amount_of_substance':
+            case self.__class__.amount_of_substance:
                 return self.molarity * self.m_parent.measured_volume
 
-    @relation('mass_concentration', 'mass', group='in solution', rtol=MEASURED_RTOL)
+    @relation(group='context-dependent')
     def r4(self, solve_for):
         """γ = m / V_solution"""
         match solve_for:
-            case 'mass_concentration':
+            case self.__class__.mass_concentration:
                 return self.mass / self.m_parent.measured_volume
-            case 'mass':
+            case self.__class__.mass:
                 return self.mass_concentration * self.m_parent.measured_volume
 
-    @relation(
-        'molality', 'amount_of_substance', group='in solution', rtol=MEASURED_RTOL
-    )
+    @relation(group='context-dependent')
     def r5(self, solve_for):
         """b = n / Σ m_solvents"""
         match solve_for:
-            case 'molality':
+            case self.__class__.molality:
                 return self.amount_of_substance / total(
                     s.mass for s in self.m_parent.solvents
                 )
-            case 'amount_of_substance':
+            case self.__class__.amount_of_substance:
                 return self.molality * total(s.mass for s in self.m_parent.solvents)
 
-    @relation(
-        'amount_per_solvent_volume',
-        'amount_of_substance',
-        group='in solution',
-        rtol=MEASURED_RTOL,
-    )
+    @relation(group='context-dependent')
     def r6(self, solve_for):
         """n / Σ V_solvents"""
         match solve_for:
-            case 'amount_per_solvent_volume':
+            case self.__class__.amount_per_solvent_volume:
                 return self.amount_of_substance / total(
                     s.volume for s in self.m_parent.solvents
                 )
-            case 'amount_of_substance':
+            case self.__class__.amount_of_substance:
                 return self.amount_per_solvent_volume * total(
                     s.volume for s in self.m_parent.solvents
                 )
 
-    @relation(
-        'mole_fraction', 'amount_of_substance', group='in solution', rtol=MEASURED_RTOL
-    )
+    @relation(group='context-dependent')
     def r7(self, solve_for):
         """x = n / Σ n"""
         match solve_for:
-            case 'mole_fraction':
+            case self.__class__.mole_fraction:
                 return self.part_of_total('amount_of_substance')
-            case 'amount_of_substance':
+            case self.__class__.amount_of_substance:
                 return self.value_for_part(self.mole_fraction, 'amount_of_substance')
 
-    @relation('mass_fraction', 'mass', group='in solution', rtol=MEASURED_RTOL)
+    @relation(group='context-dependent')
     def r8(self, solve_for):
         """w = m / Σ m"""
         match solve_for:
-            case 'mass_fraction':
+            case self.__class__.mass_fraction:
                 return self.part_of_total('mass')
-            case 'mass':
+            case self.__class__.mass:
                 return self.value_for_part(self.mass_fraction, 'mass')
 
-    @relation('volume_fraction', 'volume', group='in solution', rtol=MEASURED_RTOL)
+    @relation(group='context-dependent')
     def r9(self, solve_for):
         """φ = V / Σ V (volumes before mixing)"""
         match solve_for:
-            case 'volume_fraction':
+            case self.__class__.volume_fraction:
                 return self.part_of_total('volume')
-            case 'volume':
+            case self.__class__.volume:
                 return self.value_for_part(self.volume_fraction, 'volume')
 
     def part_of_total(self, name: str) -> float:
@@ -541,9 +532,9 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
         Unsets the values that refer to the solution the component is in, such as
         `molarity`, e.g. for a copy taken over into another solution.
         """
-        for name in quantities_of(self, 'in solution') - quantities_of(
-            self, 'before mixing'
-        ):
+        for name in derivable_quantities(
+            self, 'context-dependent'
+        ) - derivable_quantities(self, 'component-dependent'):
             setattr(self, name, None)
         self.molar_concentration = None
 
@@ -590,7 +581,7 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
             self,
             entered,
             logger,
-            group='before mixing',
+            group='component-dependent',
             log_events=LOGGED_RELATION_EVENTS,
         )
         if self.molar_mass is None and self.mass and not self.amount_of_substance:
@@ -726,22 +717,22 @@ class Solution(CompositeSystem, EntryData):
         """,
     )
 
-    @relation('mass', rtol=MEASURED_RTOL)
+    @relation
     def r1(self, solve_for):
         """m = Σ m_i"""
         match solve_for:
-            case 'mass':
+            case self.__class__.mass:
                 return total(component.mass for component in self.components)
 
-    @relation('mass', 'measured_volume', 'density', rtol=MEASURED_RTOL)
+    @relation
     def r2(self, solve_for):
         """m = ρ · V"""
         match solve_for:
-            case 'mass':
+            case self.__class__.mass:
                 return self.density * self.measured_volume
-            case 'measured_volume':
+            case self.__class__.measured_volume:
                 return self.mass / self.density
-            case 'density':
+            case self.__class__.density:
                 return self.mass / self.measured_volume
 
     def normalize(self, archive: 'EntryArchive', logger: 'BoundLogger') -> None:
@@ -855,9 +846,9 @@ class Solution(CompositeSystem, EntryData):
     ) -> None:
         """
         Step 3: the concentrations and fractions of the solvents and solutes, from the
-        relations of the group 'in solution'. They, and the amount, mass and volume
-        they give, are copied to the component an entry comes from, where they are
-        empty there, and the component derives its other values from them. An entry
+        relations of the group 'context-dependent'. They, and the amount, mass and
+        volume they give, are copied to the component an entry comes from, where they
+        are empty there, and the component derives its other values from them. An entry
         with several sources (see `list_substances`), e.g. water added directly and
         from a referenced solution, is left out: its values do not belong to one
         component.
@@ -874,7 +865,7 @@ class Solution(CompositeSystem, EntryData):
             entries,
             entered_in_solution,
             logger,
-            group='in solution',
+            group='context-dependent',
             log_events=LOGGED_RELATION_EVENTS,
         )
 
@@ -883,10 +874,10 @@ class Solution(CompositeSystem, EntryData):
             cid = pub_chem_cid(component)
             if cid is None or sources[cid] != 1:
                 continue
-            for name in quantities_of(component, 'in solution'):
+            for name in derivable_quantities(component, 'context-dependent'):
                 if getattr(component, name) is None:
                     setattr(component, name, getattr(by_cid[cid], name))
-            relations.derive_values(component, entered, group='before mixing')
+            relations.derive_values(component, entered, group='component-dependent')
 
     def calculate_volume(self, logger: 'BoundLogger' = None) -> None:
         """
@@ -1056,22 +1047,22 @@ class SolutionComponentReference(SystemComponent, BaseSolutionComponent):
         ),
     )
 
-    @relation('mass', 'volume', rtol=MEASURED_RTOL)
+    @relation
     def r1(self, solve_for):
         """m = ρ · V (ρ: density of the referenced solution)"""
         match solve_for:
-            case 'mass':
+            case self.__class__.mass:
                 return self.system.density * self.volume
-            case 'volume':
+            case self.__class__.volume:
                 return self.mass / self.system.density
 
-    @relation('mass', 'fraction_used', rtol=MEASURED_RTOL)
+    @relation
     def r2(self, solve_for):
         """m = f · m_solution"""
         match solve_for:
-            case 'mass':
+            case self.__class__.mass:
                 return self.fraction_used * self.system.mass
-            case 'fraction_used':
+            case self.__class__.fraction_used:
                 return (self.mass / self.system.mass).to('').magnitude
 
     def substances_used(self) -> list[SolutionComponent]:
