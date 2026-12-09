@@ -219,11 +219,11 @@ class SolutionComponent(PureSubstanceComponent):
     mole_fraction: float
     mass_fraction: float
     volume_fraction: float
-    molar_concentration: MolarConcentration
+    molar_concentration: MolarConcentration  # deprecated
 ```
 
-The values before mixing are related by two relations of the group
-`before mixing`, applied when the component is normalized:
+The values of the component itself are related by two relations of the group
+`component-dependent`, applied when the component is normalized:
 
 | Relation of `SolutionComponent` | Equation |
 | --- | --- |
@@ -236,7 +236,8 @@ times the Avogadro constant). Amounts saved by version 1.0.7 or earlier, which w
 derived from the exact mass, are accepted with an info message.
 
 The values in the final solution are derived per substance by the relations of the
-group `in solution`, applied by `Solution` once its totals are known:
+group `context-dependent`, which also read the solution or the other components,
+applied by `Solution` once its totals are known:
 
 | Relation of `SolutionComponent` | Quantity | Equation |
 | --- | --- | --- |
@@ -251,9 +252,12 @@ group `in solution`, applied by `Solution` once its totals are known:
 They work in both directions: an entered concentration gives the amount and, with the
 molar mass, the mass of the component, for example 1 mol/L per solvent volume of
 lead iodide in 1 mL of DMF gives 1 mmol and 461 mg. If exactly one fraction of a kind
-is missing, it is 1 minus the others. An entered _measured_concentration_ serves as
-the molarity. The legacy _molar_concentration.calculated_concentration_ is the amount
-divided by the measured, else the calculated, volume.
+is missing, it is 1 minus the others.
+
+The sub-section _molar_concentration_ is deprecated and kept for existing entries;
+enter _molarity_ instead. Its _measured_concentration_ serves as the molarity if
+that is empty, and its _calculated_concentration_ is the amount divided by the
+measured, else the calculated, volume.
 
 __`SolutionComponentReference`__ makes a reference to another `Solution` entry and
 specifies the portion of it that is used.

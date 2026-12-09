@@ -91,11 +91,16 @@ class SolutionCategory(EntryDataCategory):
 
 class MolarConcentration(ArchiveSection):
     """
-    The molar concentration of a component in a solution.
+    The molar concentration of a component in a solution. Deprecated: kept for
+    existing entries; enter `molarity` of the component instead.
     """
 
     m_def = Section(
-        description='The molar concentration of a component in a solution.',
+        description="""
+        The molar concentration of a component in a solution. Deprecated: kept for
+        existing entries; enter `molarity` of the component instead.
+        """,
+        deprecated='Enter `molarity` of the component instead.',
     )
     calculated_concentration = Quantity(
         type=float,
@@ -225,7 +230,6 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
                     'mole_fraction',
                     'mass_fraction',
                     'volume_fraction',
-                    'molar_concentration',
                 ],
             ),
         ),
@@ -405,7 +409,13 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
             maxValue=1,
         ),
     )
-    molar_concentration = SubSection(section_def=MolarConcentration)
+    molar_concentration = SubSection(
+        section_def=MolarConcentration,
+        description="""
+        Deprecated: kept for existing entries; enter `molarity` instead.
+        """,
+        deprecated='Enter `molarity` instead.',
+    )
     pure_substance = SubSection(section_def=PubChemPureSubstanceSection)
 
     @relation(group='component-dependent')
