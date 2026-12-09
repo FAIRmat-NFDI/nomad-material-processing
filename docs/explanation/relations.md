@@ -66,6 +66,17 @@ Rules:
               return total(component.mass for component in self.components)
   ```
 
+- **Fractions of a total** use the functions of `relations`, which take the value of
+  the section and the values of the others: `fraction_of(value, others)` for
+  value / Σ, its inverse `value_for_fraction(fraction, others)`, and
+  `rest_of_one(fractions)` for 1 minus the other fractions. They raise
+  `NotComputable` where no value exists, e.g. for other fractions above 1:
+
+  ```py
+  case self.__class__.mass_fraction:
+      return fraction_of(self.mass, self.others('mass'))
+  ```
+
 - **Unitless results** of a ratio are converted with `.to('').magnitude`: pint keeps
   g/kg as the unit of a ratio, and a quantity without unit would store 200 for 0.2.
 - **Tolerances.** Values agree with a relation if the first quantity in its `case`

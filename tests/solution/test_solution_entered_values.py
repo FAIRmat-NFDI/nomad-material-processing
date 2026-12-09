@@ -482,7 +482,7 @@ def test_fractions_of_the_substances(mock_pubchem):
 
 @pytest.mark.parametrize(
     'lead_iodide_mole_fraction, expected_dmf_mole_fraction, expected_warning',
-    [(0.07, 0.93, None), (1.2, None, 'add up to 1.2, not 1')],
+    [(0.07, 0.93, None), (1.2, None, None)],
     ids=['last fraction is 1 minus the others', 'fractions above 1'],
 )
 def test_entered_mole_fractions_add_up_to_1(

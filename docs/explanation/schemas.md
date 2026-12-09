@@ -248,11 +248,15 @@ applied by `Solution` once its totals are known:
 | r7 | _mole_fraction_ | x = n / Σ n |
 | r8 | _mass_fraction_ | w = m / Σ m |
 | r9 | _volume_fraction_ | φ = V / Σ V (volumes before mixing) |
+| r10 | _mole_fraction_ | x = 1 − Σ x of the others |
+| r11 | _mass_fraction_ | w = 1 − Σ w of the others |
+| r12 | _volume_fraction_ | φ = 1 − Σ φ of the others |
 
 They work in both directions: an entered concentration gives the amount and, with the
 molar mass, the mass of the component, for example 1 mol/L per solvent volume of
 lead iodide in 1 mL of DMF gives 1 mmol and 461 mg. If exactly one fraction of a kind
-is missing, it is 1 minus the others.
+is missing, it is 1 minus the others (r10 to r12). Fractions agree with these
+relations if they add up to 1 within 0.01, also for a small fraction.
 
 The sub-section _molar_concentration_ is deprecated and kept for existing entries;
 enter _molarity_ instead. Its _measured_concentration_ serves as the molarity if

@@ -34,17 +34,18 @@ from nomad.metainfo import (
 
 from nomad_material_processing import relations
 from nomad_material_processing.relations import (
-    NotComputable,
     derivable_quantities,
+    fraction_of,
     populated,
     relation,
+    rest_of_one,
+    value_for_fraction,
 )
 from nomad_material_processing.solution.utils import (
     create_archive,
     create_unique_filename,
 )
 from nomad_material_processing.utils import (
-    RTOL,
     legacy_molar_mass_if_used_up_to_v1_0_7,
     molar_mass_of,
     pub_chem_cid,
@@ -71,11 +72,10 @@ configuration = config.get_plugin_entry_point(
 # entered values are logged.
 LOGGED_RELATION_EVENTS = ['disagreement']
 
-# Solutions are described with measured values: weighed masses, pipetted volumes,
-# densities from the literature. Values that are measured independently agree only
-# within the precision of these measurements. The default tolerance of relations is
-# made for this; the check that fractions add up to 1 uses it as well.
-MEASURED_RTOL = relations.DEFAULT_RTOL
+# A relation for fractions that add up to 1. Fractions of measured values do so only
+# within the precision of the measurements: 1 % of the whole, also for a small
+# fraction.
+fraction_relation = relation(group='context-dependent', atol=1e-2)
 
 
 class SolutionCategory(EntryDataCategory):
@@ -219,17 +219,18 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
                     # before mixing
                     'volume',
                     'density',
+                    'amount_per_solvent_volume',
+                    'volume_fraction',
+                    # invariant (before and after mixing)
                     'mass',
                     'molar_mass',
                     'amount_of_substance',
+                    'molality',
+                    'mole_fraction',
+                    'mass_fraction',
                     # in the final solution
                     'molarity',
                     'mass_concentration',
-                    'molality',
-                    'amount_per_solvent_volume',
-                    'mole_fraction',
-                    'mass_fraction',
-                    'volume_fraction',
                 ],
             ),
         ),
@@ -342,9 +343,9 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
     molality = Quantity(
         type=float,
         description="""
-        In the final solution: the amount of substance of the component per mass of all
-        solvents before mixing. Entered, or derived from `amount_of_substance` and the
-        masses of the solvents.
+        Invariant (before and after mixing): the amount of substance of the component
+        per mass of all solvents. Entered, or derived from `amount_of_substance` and
+        the masses of the solvents.
         """,
         a_eln=ELNAnnotation(
             component='NumberEditQuantity',
@@ -356,10 +357,10 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
     amount_per_solvent_volume = Quantity(
         type=float,
         description="""
-        In the final solution: the amount of substance of the component per volume of
-        all solvents before mixing. Not the same as `molarity`, which refers to the
-        volume of the solution after mixing. Entered, or derived from
-        `amount_of_substance` and the volumes of the solvents.
+        Before mixing: the amount of substance of the component per volume of all
+        solvents as added. Not the same as `molarity`, which refers to the volume of
+        the solution after mixing. Entered, or derived from `amount_of_substance` and
+        the volumes of the solvents.
         """,
         a_eln=ELNAnnotation(
             component='NumberEditQuantity',
@@ -373,7 +374,7 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
         description="""
         Invariant (before and after mixing): the amount of substance of the component
         divided by the sum over all components. Entered, or derived when the amounts of
-        all components are known.
+        all components are known, or as 1 minus the mole fractions of the others.
         """,
         a_eln=ELNAnnotation(
             component='NumberEditQuantity',
@@ -386,7 +387,7 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
         description="""
         Invariant (before and after mixing): the mass of the component divided by the
         sum over all components. Entered, or derived when the masses of all components
-        are known.
+        are known, or as 1 minus the mass fractions of the others.
         """,
         a_eln=ELNAnnotation(
             component='NumberEditQuantity',
@@ -397,11 +398,12 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
     volume_fraction = Quantity(
         type=float,
         description="""
-        In the final solution: the volume of the component divided by the sum of the
-        volumes of all components, all taken before mixing. Only with volumes before
-        mixing do the fractions sum to 1; the volume of the component divided by the
-        volume of the solution is a different quantity, because volumes are not
-        additive. Entered, or derived when the volumes of all components are known.
+        Before mixing: the volume of the component divided by the sum of the volumes of
+        all components as added. Only with volumes before mixing do the fractions sum
+        to 1; the volume of the component divided by the volume of the solution is a
+        different quantity, because volumes are not additive. Entered, or derived when
+        the volumes of all components are known, or as 1 minus the volume fractions of
+        the others.
         """,
         a_eln=ELNAnnotation(
             component='NumberEditQuantity',
@@ -485,47 +487,57 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
         """x = n / Σ n"""
         match solve_for:
             case self.__class__.mole_fraction:
-                return self.part_of_total('amount_of_substance')
+                return fraction_of(
+                    self.amount_of_substance, self.others('amount_of_substance')
+                )
             case self.__class__.amount_of_substance:
-                return self.value_for_part(self.mole_fraction, 'amount_of_substance')
+                return value_for_fraction(
+                    self.mole_fraction, self.others('amount_of_substance')
+                )
 
     @relation(group='context-dependent')
     def r8(self, solve_for):
         """w = m / Σ m"""
         match solve_for:
             case self.__class__.mass_fraction:
-                return self.part_of_total('mass')
+                return fraction_of(self.mass, self.others('mass'))
             case self.__class__.mass:
-                return self.value_for_part(self.mass_fraction, 'mass')
+                return value_for_fraction(self.mass_fraction, self.others('mass'))
 
     @relation(group='context-dependent')
     def r9(self, solve_for):
         """φ = V / Σ V (volumes before mixing)"""
         match solve_for:
             case self.__class__.volume_fraction:
-                return self.part_of_total('volume')
+                return fraction_of(self.volume, self.others('volume'))
             case self.__class__.volume:
-                return self.value_for_part(self.volume_fraction, 'volume')
+                return value_for_fraction(self.volume_fraction, self.others('volume'))
 
-    def part_of_total(self, name: str) -> float:
-        """The value of `name` divided by its sum over all solvents and solutes."""
-        entries = self.m_parent.solvents + self.m_parent.solutes
-        return (
-            (getattr(self, name) / total(getattr(e, name) for e in entries))
-            .to('')
-            .magnitude
-        )
+    @fraction_relation
+    def r10(self, solve_for):
+        """x = 1 - Σ x_others"""
+        match solve_for:
+            case self.__class__.mole_fraction:
+                return rest_of_one(self.others('mole_fraction'))
 
-    def value_for_part(self, part: float, name: str):
-        """
-        The value of `name` that is the fraction `part` of its sum over all solvents
-        and solutes: part / (1 - part) times the sum over the others.
-        """
-        if part is not None and not 0 <= part < 1:
-            raise NotComputable
+    @fraction_relation
+    def r11(self, solve_for):
+        """w = 1 - Σ w_others"""
+        match solve_for:
+            case self.__class__.mass_fraction:
+                return rest_of_one(self.others('mass_fraction'))
+
+    @fraction_relation
+    def r12(self, solve_for):
+        """φ = 1 - Σ φ_others"""
+        match solve_for:
+            case self.__class__.volume_fraction:
+                return rest_of_one(self.others('volume_fraction'))
+
+    def others(self, name: str) -> list:
+        """The values of `name` of the other solvents and solutes of the solution."""
         entries = self.m_parent.solvents + self.m_parent.solutes
-        others = [getattr(e, name) for e in entries if e is not self]
-        return part / (1 - part) * total(others)
+        return [getattr(entry, name) for entry in entries if entry is not self]
 
     def substances_used(self) -> list['SolutionComponent']:
         """
@@ -870,7 +882,6 @@ class Solution(CompositeSystem, EntryData):
                 section.calculate_molar_concentration(legacy_volume)
 
         entered_in_solution = [populated(entry) for entry in entries]
-        self.close_fractions(logger)
         relations.derive_values(
             entries,
             entered_in_solution,
@@ -948,32 +959,6 @@ class Solution(CompositeSystem, EntryData):
                     setattr(entry, name, value)
                 entry.clear_values_in_solution()
         return [*combined.values(), *without_cid]
-
-    def close_fractions(self, logger: 'BoundLogger | None') -> None:
-        """
-        Mole, mass and volume fractions each add up to 1 over the solvents and solutes.
-        If one fraction of a kind is missing, it is set to 1 minus the others. A warning
-        is logged if entered fractions do not add up to 1 within `MEASURED_RTOL`, or if
-        one is missing and the others exceed 1.
-        """
-        entries = self.solvents + self.solutes
-        for name in ['mole_fraction', 'mass_fraction', 'volume_fraction']:
-            missing = [entry for entry in entries if getattr(entry, name) is None]
-            known = sum(
-                getattr(entry, name) for entry in entries if entry not in missing
-            )
-            if len(missing) == 1 and known <= 1:
-                setattr(missing[0], name, 1 - known)
-            elif logger and (
-                # All entered: they agree within the precision of measurements.
-                # One missing: it cannot be derived if the others exceed 1.
-                (not missing and abs(known - 1) > MEASURED_RTOL)
-                or (missing and known > 1 + RTOL)
-            ):
-                logger.warning(
-                    f'The entered {name.replace("_", " ")}s of "{self.name}" add up '
-                    f'to {known:.4g}, not 1.'
-                )
 
 
 class SolutionReference(CompositeSystemReference):

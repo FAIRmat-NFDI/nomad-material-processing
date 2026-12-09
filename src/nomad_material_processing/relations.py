@@ -45,7 +45,8 @@ missing values.
 
 The file reads from top to bottom:
 
-1. Writing relations: `relation`, `NotComputable`.
+1. Writing relations: `relation`, `NotComputable`, and the fractions of a total:
+   `fraction_of`, `value_for_fraction`, `rest_of_one`.
 2. Inspecting sections: `populated`, `derivable_quantities`.
 3. Applying relations: `derive_values`, then its steps in the order they run.
 4. Helpers used by the steps.
@@ -56,7 +57,7 @@ import inspect
 import textwrap
 from typing import TYPE_CHECKING
 
-from nomad_material_processing.utils import RTOL
+from nomad_material_processing.utils import RTOL, total
 
 if TYPE_CHECKING:
     from structlog.stdlib import BoundLogger
@@ -69,7 +70,10 @@ __all__ = [
     'derive_values',
     'populated',
     'derivable_quantities',
+    'fraction_of',
     'relation',
+    'rest_of_one',
+    'value_for_fraction',
 ]
 
 
@@ -113,6 +117,31 @@ def relation(
 
 class NotComputable(Exception):
     """Raised by a relation whose inputs allow no value, e.g. a fraction above 1."""
+
+
+def fraction_of(value, others) -> float:
+    """value / (value + Σ others): the fraction of `value` in a total, as a number."""
+    # `float` also turns a pint ratio with units such as g/kg into a plain number.
+    return float(value / total([value, *others]))
+
+
+def value_for_fraction(fraction: float, others):
+    """
+    The value that is `fraction` of a total together with `others`, the inverse of
+    `fraction_of`: fraction / (1 - fraction) · Σ others.
+    """
+    if fraction is not None and not 0 <= fraction < 1:
+        raise NotComputable
+    return fraction / (1 - fraction) * total(others)
+
+
+def rest_of_one(fractions) -> float:
+    """1 - Σ fractions: what is left of the whole for one more fraction."""
+    # Starting from 0, so that without other fractions the rest is 1.
+    rest = 1 - total([0.0, *fractions])
+    if rest < 0:
+        raise NotComputable
+    return rest
 
 
 # 2. Inspecting sections
