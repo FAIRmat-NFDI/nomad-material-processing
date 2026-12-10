@@ -172,7 +172,9 @@ them, and a warning gives the relative difference.
 
 Every quantity states in its description whether it refers to a component
 _before mixing_ (as weighed or pipetted), to the _final solution_ (concentrations and
-fractions), or to the solution _after mixing_. Volumes are not additive:
+fractions), to the solution _after mixing_, or is _invariant_ (before and after
+mixing), e.g. masses and amounts of substance, which mixing does not change. Volumes
+are not additive:
 _calculated_volume_ is the sum of the component volumes before mixing, written only if
 every component has a volume; _measured_volume_ is the volume of the solution.
 Concentrations per volume of solution use _measured_volume_ only. It can be entered,

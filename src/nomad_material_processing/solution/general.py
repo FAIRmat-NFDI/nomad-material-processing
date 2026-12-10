@@ -600,20 +600,20 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
         e.g. in a preparation step, so that a relation that reads the solution is
         skipped there.
         """
-        solution = self._enclosing_solution()
-        if solution is None:
-            raise NotComputable
-        return solution
-
-    def is_in_solution(self) -> bool:
-        """Whether this section is part of a solution (see `solution`)."""
-        return self._enclosing_solution() is not None
-
-    def _enclosing_solution(self) -> 'Solution | None':
         section = self.m_parent
         while section is not None and not isinstance(section, Solution):
             section = section.m_parent
+        if section is None:
+            raise NotComputable
         return section
+
+    def is_in_solution(self) -> bool:
+        """Whether this section is part of a solution (see `solution`)."""
+        try:
+            self.solution()
+        except NotComputable:
+            return False
+        return True
 
     def _fill_legacy_molar_concentration(self, volume: Quantity) -> None:
         """
@@ -653,7 +653,7 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
         if self.molarity is None and self.molar_concentration is not None:
             self.molarity = self.molar_concentration.measured_concentration
         # In a solution, some values need the other components, e.g. fractions, so the
-        # solution derives the values of all of them together.
+        # solution is responsible for deriving the values of all of them together.
         if not self.is_in_solution():
             relations.derive_values(
                 self, entered, logger, log_events=LOGGED_RELATION_EVENTS
@@ -724,8 +724,9 @@ class Solution(CompositeSystem, EntryData):
     )
     mass = Quantity(
         description="""
-        After mixing: the mass of the solution. Entered, or derived as the sum of the
-        masses of all components if every component has a mass.
+        Invariant (before and after mixing): the mass of the solution. Entered, or
+        derived as the sum of the masses of all components if every component has a
+        mass.
         """,
         type=float,
         a_eln=ELNAnnotation(
