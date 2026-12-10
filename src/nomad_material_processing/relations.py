@@ -104,7 +104,7 @@ def relation(
     """
 
     def mark(method):
-        method.quantities = _solved_for(method)
+        method.quantities = _solvable_for(method)
         method.group = group
         method.rtol = rtol
         method.atol = atol
@@ -413,7 +413,7 @@ class _SolveFor:
         return f'solve_for {self.definition.name}'
 
 
-def _solved_for(method) -> tuple[str, ...]:
+def _solvable_for(method) -> tuple[str, ...]:
     """
     The quantity names in the `case` labels of `method`, in their order: the
     quantities the relation solves for. The first one stands for the equation when the

@@ -36,30 +36,6 @@ def mock_pubchem(monkeypatch):
     monkeypatch.setattr(PubChemPureSubstanceSection, 'normalize', normalize_pubchem)
 
 
-def test_solution_component():
-    """
-    Test molar concentration calculation for a solution component.
-    Test mass calculation.
-    """
-    archive = parse('tests/data/test_solution_component.archive.yaml')[0]
-    archive.data = SolutionComponent(
-        volume=1.0 * ureg('l'),
-        density=1.0 * ureg('kg/l'),
-        pure_substance=PubChemPureSubstanceSection(
-            name='Water',
-        ),
-    )
-    normalize_all(archive)
-
-    volume = 1 * ureg('liter')
-    archive.data.calculate_molar_concentration(volume)
-
-    assert archive.data.mass.to('kg').magnitude == pytest.approx(1.0, rel=1e-3)
-    assert archive.data.molar_concentration.calculated_concentration.to(
-        'mol/l'
-    ).magnitude == pytest.approx(55.523, rel=1e-3)
-
-
 def test_solution():
     starter_solution_archive = parse('tests/data/test_solution.archive.yaml')[0]
     water = PubChemPureSubstanceSection(name='Water')
