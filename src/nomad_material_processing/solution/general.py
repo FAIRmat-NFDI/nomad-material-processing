@@ -493,9 +493,8 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
         """mole_fraction = amount_of_substance / Σ amount_of_substance"""
         match solve_for:
             case SolutionComponent.mole_fraction:
-                return float(
-                    self.amount_of_substance
-                    / self.total_of_components('amount_of_substance')
+                return self.amount_of_substance / self.total_of_components(
+                    'amount_of_substance'
                 )
             case SolutionComponent.amount_of_substance:
                 return inverse_of_fraction(
@@ -507,7 +506,7 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
         """mass_fraction = mass / Σ mass"""
         match solve_for:
             case SolutionComponent.mass_fraction:
-                return float(self.mass / self.total_of_components('mass'))
+                return self.mass / self.total_of_components('mass')
             case SolutionComponent.mass:
                 return inverse_of_fraction(self.mass_fraction, self.others('mass'))
 
@@ -516,7 +515,7 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
         """volume_fraction = volume / Σ volume (volumes before mixing)"""
         match solve_for:
             case SolutionComponent.volume_fraction:
-                return float(self.volume / self.total_of_components('volume'))
+                return self.volume / self.total_of_components('volume')
             case SolutionComponent.volume:
                 return inverse_of_fraction(self.volume_fraction, self.others('volume'))
 
@@ -1040,7 +1039,7 @@ class SolutionComponentReference(SystemComponent, BaseSolutionComponent):
             case SolutionComponentReference.mass:
                 return self.fraction_used * self.system.mass
             case SolutionComponentReference.fraction_used:
-                return (self.mass / self.system.mass).to('').magnitude
+                return self.mass / self.system.mass
 
     def contributions(self) -> list[SolutionComponent]:
         """What the portion brings to a solution: its substances."""

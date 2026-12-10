@@ -383,6 +383,11 @@ def _try_derivation_of_value_from_relation(section, relation, solve_for):
             f'Relation {relation.__name__} returns no value for {solve_for} of '
             f'{section.m_def.name}.'
         )
+    if definition.unit is None and hasattr(value, 'units'):
+        # A ratio keeps units such as g/kg, which NOMAD would drop without converting:
+        # it would store 2 for 0.002. Raises a `DimensionalityError` for a value that
+        # is not unitless.
+        value = value.to('').magnitude
     return value
 
 

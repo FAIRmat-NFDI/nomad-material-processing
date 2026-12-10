@@ -74,14 +74,15 @@ Rules:
 
   ```py
   case SolutionComponent.mass_fraction:
-      return float(self.mass / self.total_of_components('mass'))
+      return self.mass / self.total_of_components('mass')
   case SolutionComponent.mass:
       return inverse_of_fraction(self.mass_fraction, self.others('mass'))
   ```
 
-- **Unitless results** of a ratio are converted with `float(...)` or
-  `.to('').magnitude`: pint keeps g/kg as the unit of a ratio, and a quantity without
-  unit would store 200 for 0.2.
+- **Unitless results need no conversion.** A ratio such as mass / mass may keep
+  units like g/kg; for a quantity without unit, `derive_values` converts it to a plain
+  number, e.g. 0.002 for 2 g/kg. A result with a physical unit raises a
+  `DimensionalityError` there.
 - **Tolerances.** Values agree with a relation if the first quantity in its `case`
   labels and the value the relation gives for it differ by at most `rtol`, relative
   to the larger of the two. The default, `DEFAULT_RTOL` = 1 %, suits values that are
