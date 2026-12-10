@@ -34,11 +34,10 @@ from nomad.metainfo import (
 from nomad_material_processing import relations
 from nomad_material_processing.relations import (
     NotComputable,
-    fraction_of,
+    inverse_of_fraction,
     populated,
     relation,
     rest_of_one,
-    value_for_fraction,
 )
 from nomad_material_processing.solution.utils import (
     create_archive,
@@ -494,11 +493,12 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
         """mole_fraction = amount_of_substance / Σ amount_of_substance"""
         match solve_for:
             case SolutionComponent.mole_fraction:
-                return fraction_of(
-                    self.amount_of_substance, self.others('amount_of_substance')
+                return float(
+                    self.amount_of_substance
+                    / self.total_of_components('amount_of_substance')
                 )
             case SolutionComponent.amount_of_substance:
-                return value_for_fraction(
+                return inverse_of_fraction(
                     self.mole_fraction, self.others('amount_of_substance')
                 )
 
@@ -507,18 +507,18 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
         """mass_fraction = mass / Σ mass"""
         match solve_for:
             case SolutionComponent.mass_fraction:
-                return fraction_of(self.mass, self.others('mass'))
+                return float(self.mass / self.total_of_components('mass'))
             case SolutionComponent.mass:
-                return value_for_fraction(self.mass_fraction, self.others('mass'))
+                return inverse_of_fraction(self.mass_fraction, self.others('mass'))
 
     @relation
     def r9(self, solve_for):
         """volume_fraction = volume / Σ volume (volumes before mixing)"""
         match solve_for:
             case SolutionComponent.volume_fraction:
-                return fraction_of(self.volume, self.others('volume'))
+                return float(self.volume / self.total_of_components('volume'))
             case SolutionComponent.volume:
-                return value_for_fraction(self.volume_fraction, self.others('volume'))
+                return inverse_of_fraction(self.volume_fraction, self.others('volume'))
 
     @relation(atol=FRACTION_ATOL)
     def r10(self, solve_for):
@@ -562,6 +562,10 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
         if solution is None:
             raise NotComputable
         return solution.measured_volume
+
+    def total_of_components(self, name: str):
+        """The sum of `name` over all contributions to the solution, this one too."""
+        return total(getattr(c, name) for c in self.all_contributions())
 
     def others(self, name: str) -> list:
         """The values of `name` of all other contributions to the solution."""
