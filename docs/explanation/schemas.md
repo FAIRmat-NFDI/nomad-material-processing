@@ -181,7 +181,10 @@ Concentrations per volume of solution use _measured_volume_ only. It can be ente
 or derived from _mass_ and an entered _density_. The _mass_ of the solution is the sum
 of the masses of all components, derived only if every component has a mass. The
 solution and its components are derived together, so a mass that a component gets
-from an entered concentration also gives the mass of the solution.
+from an entered concentration also gives the mass of the solution. Version 1.0.7 and
+earlier summed the mass over the components that had one and saved it with a density
+derived from it; such a mass and density, recognised by their saved values, are
+removed with an info message and derived again where the components allow it.
 
 | Relation of `Solution` | Equation |
 | --- | --- |
@@ -235,8 +238,9 @@ The values of the component itself are related by two relations:
 
 The molar mass is
 entered, or taken from PubChem (molecular weight; if that is missing, the exact mass
-times the Avogadro constant). Amounts saved by version 1.0.7 or earlier, which were
-derived from the exact mass, are accepted with an info message.
+times the Avogadro constant). r2 accepts differences up to 3 %: version 1.0.7 and
+earlier converted with the exact mass, which differs from the molar mass by up to
+about 2 %, so their saved masses and amounts still agree.
 
 The values in the final solution are the component's **contribution** to the
 solution: its own amount, mass or volume divided by the volume of the solution or the

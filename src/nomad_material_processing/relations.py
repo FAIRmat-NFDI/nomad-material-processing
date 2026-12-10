@@ -405,9 +405,9 @@ class _SolveFor:
     def __eq__(self, other):
         return getattr(other, 'name', None) == self.definition.name
 
-    # Equal objects must have equal hashes; these are equal by name.
-    def __hash__(self):
-        return hash(self.definition.name)
+    # Equal objects must have equal hashes, which a definition, hashed by identity,
+    # cannot share: so not hashable.
+    __hash__ = None
 
     def __repr__(self):
         return f'solve_for {self.definition.name}'

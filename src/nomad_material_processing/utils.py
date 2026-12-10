@@ -81,33 +81,40 @@ def molar_mass_of(pure_substance, logger=None):
     return (pure_substance.molecular_mass * ureg.N_A).to('g / mol')
 
 
-def legacy_molar_mass_if_used_up_to_v1_0_7(component, logger=None):
+def components_left_out_of_mass_up_to_v1_0_7(solution) -> list[str]:
     """
-    Versions up to 1.0.7 derived `amount_of_substance` from `mass` with the exact mass
-    (`pure_substance.molecular_mass` times the Avogadro constant). If the stored values
-    of `component` match it, that molar mass is returned, so that they are not
-    reported as values that do not agree. `None` otherwise.
+    Versions up to 1.0.7 summed the mass of a solution only over the components that
+    had a mass and left out the others, e.g. a solvent given by its volume without
+    density, and saved its density as that mass divided by the measured volume, else
+    by `calculated_volume`, which was the sum of the volumes the components had. Their
+    GUI could edit none of the three. If the saved mass, density and
+    `calculated_volume` all match these formulas while components have no mass,
+    returns the names of those components, else nothing. Later versions save no
+    `calculated_volume` that leaves out a component without volume, and the new GUI
+    saves none at all.
     """
     import numpy as np
-    from nomad.units import ureg
 
-    substance = component.pure_substance
-    if None in (component.mass, component.amount_of_substance, substance):
-        return None
-    if substance.molecular_mass is None:
-        return None
-    molar_mass = (substance.molecular_mass * ureg.N_A).to('g / mol')
-    if not np.isclose(
-        component.amount_of_substance, component.mass / molar_mass, rtol=RTOL, atol=0
-    ):
-        return None
-    if logger:
-        logger.info(
-            f'The amount of substance of "{component.name}" was derived by version '
-            '1.0.7 or earlier from the exact mass (most abundant isotopes); that molar '
-            'mass is used for this component.'
-        )
-    return molar_mass
+    saved = [solution.mass, solution.density, solution.calculated_volume]
+    if any(value is None for value in saved):
+        return []
+    masses = [c.mass for c in solution.components if c.mass is not None]
+    volumes = [c.volume for c in solution.components if c.volume is not None]
+    left_out = [
+        c.name or f'component {number}'
+        for number, c in enumerate(solution.components, start=1)
+        if c.mass is None
+    ]
+    if not masses or not left_out or not volumes:
+        return []
+    if not np.isclose(solution.calculated_volume, total(volumes), rtol=RTOL, atol=0):
+        return []
+    volume = solution.measured_volume or solution.calculated_volume
+    if not np.isclose(solution.mass, total(masses), rtol=RTOL, atol=0):
+        return []
+    if not np.isclose(solution.density, solution.mass / volume, rtol=RTOL, atol=0):
+        return []
+    return left_out
 
 
 def pub_chem_cid(component) -> int | None:

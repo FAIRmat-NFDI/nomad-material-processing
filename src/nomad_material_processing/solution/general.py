@@ -44,7 +44,7 @@ from nomad_material_processing.solution.utils import (
     create_unique_filename,
 )
 from nomad_material_processing.utils import (
-    legacy_molar_mass_if_used_up_to_v1_0_7,
+    components_left_out_of_mass_up_to_v1_0_7,
     molar_mass_of,
     pub_chem_cid,
     total,
@@ -73,6 +73,11 @@ LOGGED_RELATION_EVENTS = ['disagreement']
 # Fractions of measured values add up to 1 only within the precision of the
 # measurements: 1 % of the whole, also for a small fraction.
 FRACTION_ATOL = 1e-2
+
+# Versions up to 1.0.7 converted between mass and amount of substance with the exact
+# mass (most abundant isotopes), not the molar mass (natural abundance). The two
+# differ by up to about 2 % (Zn, Mo); within this tolerance, saved pairs still agree.
+MOLAR_MASS_RTOL = 3e-2
 
 # The values of a component that refer to the solution it is in. They are the
 # component's contribution: for a substance that several components bring, e.g. water
@@ -451,7 +456,7 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
             case SolutionComponent.density:
                 return self.mass / self.volume
 
-    @relation
+    @relation(rtol=MOLAR_MASS_RTOL)
     def r2(self, solve_for):
         """amount_of_substance = mass / molar_mass"""
         match solve_for:
@@ -646,10 +651,7 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
             self.pure_substance = PubChemPureSubstanceSection(name=self.substance_name)
             self.pure_substance.normalize(archive, logger)
         if self.molar_mass is None and self.pure_substance is not None:
-            molar_mass = legacy_molar_mass_if_used_up_to_v1_0_7(self, logger)
-            if molar_mass is None:
-                molar_mass = molar_mass_of(self.pure_substance, logger)
-            self.molar_mass = molar_mass
+            self.molar_mass = molar_mass_of(self.pure_substance, logger)
         if self.molarity is None and self.molar_concentration is not None:
             self.molarity = self.molar_concentration.measured_concentration
         # In a solution, some values need the other components, e.g. fractions, so the
@@ -823,6 +825,7 @@ class Solution(CompositeSystem, EntryData):
             archive (EntryArchive): A NOMAD archive.
             logger (BoundLogger): A structlog logger.
         """
+        self.remove_partial_mass_saved_up_to_v1_0_7(logger)
         # What was entered, before anything is derived: only these values are kept
         # when entered values do not agree.
         entered = populated(self)
@@ -862,6 +865,23 @@ class Solution(CompositeSystem, EntryData):
         # of the starter solutions
         self.elemental_composition = []
         super().normalize(archive, logger)
+
+    def remove_partial_mass_saved_up_to_v1_0_7(self, logger: 'BoundLogger') -> None:
+        """
+        Removes a mass and density that versions up to 1.0.7 saved without some
+        components (see `components_left_out_of_mass_up_to_v1_0_7`), so that both are
+        derived again from complete data or stay empty.
+        """
+        left_out = components_left_out_of_mass_up_to_v1_0_7(self)
+        if not left_out:
+            return
+        self.mass = None
+        self.density = None
+        logger.info(
+            f'The mass and density of "{self.name}" saved by version 1.0.7 or earlier '
+            f'left out {", ".join(left_out)}: removed, and derived again where the '
+            'components allow it.'
+        )
 
     def contributions(self) -> list[SolutionComponent]:
         """

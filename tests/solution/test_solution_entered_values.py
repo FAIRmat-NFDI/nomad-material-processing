@@ -237,12 +237,6 @@ def test_values_saved_by_version_1_0_7_or_earlier_are_accepted(mock_pubchem):
     assert salt.mass.to('g').magnitude == pytest.approx(10)
     assert salt.amount_of_substance.to('mol').magnitude == pytest.approx(0.172537)
     assert [entry for entry in logs if 'do not agree' in entry['event']] == []
-    # Water and sodium chloride, each in `components` and in `solvents` or `solutes`.
-    assert [
-        entry['log_level']
-        for entry in logs
-        if 'version 1.0.7 or earlier' in entry['event']
-    ] == ['info'] * 4
 
 
 def salt_water(**entered):
