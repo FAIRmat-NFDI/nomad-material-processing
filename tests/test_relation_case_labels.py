@@ -67,11 +67,3 @@ def test_a_label_of_another_form_is_rejected():
                 match solve_for:
                     case 'radius':
                         return 1.0
-
-
-def test_a_class_name_label_does_not_match_a_quantity_redefined_in_a_subclass():
-    class SquareInCentimetres(Square):
-        area = Quantity(type=float, unit='cm**2')
-
-    with pytest.raises(ValueError, match='no case matches area'):
-        derive_values(SquareInCentimetres(side=2.0), {'side'})

@@ -24,11 +24,11 @@ class SolutionComponent(...):
     def r1(self, solve_for):
         """m = ρ · V"""
         match solve_for:
-            case self.__class__.mass:
+            case SolutionComponent.mass:
                 return self.density * self.volume
-            case self.__class__.volume:
+            case SolutionComponent.volume:
                 return self.mass / self.density
-            case self.__class__.density:
+            case SolutionComponent.density:
                 return self.mass / self.volume
 ```
 
@@ -39,12 +39,12 @@ Rules:
   relation only reads, e.g. the component masses in m = Σ m_i, gets no `case`; the
   relation is still checked with it. The first `case` stands for the equation when
   the relation is checked.
-- **Each label is `self.__class__.<quantity>` or `<ClassName>.<quantity>`,** the
-  definition of the quantity, so that an IDE can go to it and rename it. The name must
-  be the quantity's own name, not an alias. `<ClassName>.<quantity>` is the definition
-  of that class: in a subclass that redefines the quantity it no longer matches, which
-  raises a `ValueError`; `self.__class__` always matches. A label of another form, or
-  one that is not a quantity of the section, raises a `ValueError` too.
+- **Each label is `<ClassName>.<quantity>`,** the definition of the quantity, so that
+  an IDE can check it, go to it and rename it. `self.__class__.<quantity>` works too. The name must
+  be the quantity's own name, not an alias. A label matches by this name, so both forms
+  also match in a subclass that redefines the quantity, and for a quantity the class
+  inherits. A label of another form, or one that is not a quantity of the section,
+  raises a `ValueError`.
 - **Missing inputs need no checks.** If an input is `None`, Python raises a
   `TypeError` (`None * ...`) or a `ZeroDivisionError`; both mean "not computable yet",
   and the relation is tried again in the next pass.
@@ -62,7 +62,7 @@ Rules:
   def r1(self, solve_for):
       """m = Σ m_i"""
       match solve_for:
-          case self.__class__.mass:
+          case Solution.mass:
               return total(component.mass for component in self.components)
   ```
 
@@ -73,7 +73,7 @@ Rules:
   `NotComputable` where no value exists, e.g. for other fractions above 1:
 
   ```py
-  case self.__class__.mass_fraction:
+  case SolutionComponent.mass_fraction:
       return fraction_of(self.mass, self.others('mass'))
   ```
 
@@ -239,13 +239,13 @@ class Gas(...):
         """p · V = n · R · T"""
         R = ureg.molar_gas_constant
         match solve_for:
-            case self.__class__.amount_of_substance:
+            case Gas.amount_of_substance:
                 return self.pressure * self.volume / (R * self.temperature)
-            case self.__class__.pressure:
+            case Gas.pressure:
                 return self.amount_of_substance * R * self.temperature / self.volume
-            case self.__class__.volume:
+            case Gas.volume:
                 return self.amount_of_substance * R * self.temperature / self.pressure
-            case self.__class__.temperature:
+            case Gas.temperature:
                 return self.pressure * self.volume / (self.amount_of_substance * R)
 
     def normalize(self, archive, logger):

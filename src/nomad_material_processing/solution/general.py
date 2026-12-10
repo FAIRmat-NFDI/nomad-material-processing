@@ -218,7 +218,7 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
     solution (concentrations, fractions) are its contribution to the solution: they
     equal the values of its substance if no other component brings the same
     substance; `Solution.solvents` and `Solution.solutes` list the sums per substance.
-    Entered values are never changed.
+    Values entered by the user count as 'laboratory evidence' and are never changed.
     """
 
     m_def = Section(
@@ -437,67 +437,67 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
     def r1(self, solve_for):
         """m = ρ · V"""
         match solve_for:
-            case self.__class__.mass:
+            case SolutionComponent.mass:
                 return self.density * self.volume
-            case self.__class__.volume:
+            case SolutionComponent.volume:
                 return self.mass / self.density
-            case self.__class__.density:
+            case SolutionComponent.density:
                 return self.mass / self.volume
 
     @relation
     def r2(self, solve_for):
         """n = m / M"""
         match solve_for:
-            case self.__class__.amount_of_substance:
+            case SolutionComponent.amount_of_substance:
                 return self.mass / self.molar_mass
-            case self.__class__.mass:
+            case SolutionComponent.mass:
                 return self.amount_of_substance * self.molar_mass
 
     @relation
     def r3(self, solve_for):
         """c = n / V_solution"""
         match solve_for:
-            case self.__class__.molarity:
+            case SolutionComponent.molarity:
                 return self.amount_of_substance / self.solution_volume()
-            case self.__class__.amount_of_substance:
+            case SolutionComponent.amount_of_substance:
                 return self.molarity * self.solution_volume()
 
     @relation
     def r4(self, solve_for):
         """γ = m / V_solution"""
         match solve_for:
-            case self.__class__.mass_concentration:
+            case SolutionComponent.mass_concentration:
                 return self.mass / self.solution_volume()
-            case self.__class__.mass:
+            case SolutionComponent.mass:
                 return self.mass_concentration * self.solution_volume()
 
     @relation
     def r5(self, solve_for):
         """b = n / Σ m_solvents"""
         match solve_for:
-            case self.__class__.molality:
+            case SolutionComponent.molality:
                 return self.amount_of_substance / self.total_of_solvents('mass')
-            case self.__class__.amount_of_substance:
+            case SolutionComponent.amount_of_substance:
                 return self.molality * self.total_of_solvents('mass')
 
     @relation
     def r6(self, solve_for):
         """n / Σ V_solvents"""
         match solve_for:
-            case self.__class__.amount_per_solvent_volume:
+            case SolutionComponent.amount_per_solvent_volume:
                 return self.amount_of_substance / self.total_of_solvents('volume')
-            case self.__class__.amount_of_substance:
+            case SolutionComponent.amount_of_substance:
                 return self.amount_per_solvent_volume * self.total_of_solvents('volume')
 
     @relation
     def r7(self, solve_for):
         """x = n / Σ n"""
         match solve_for:
-            case self.__class__.mole_fraction:
+            case SolutionComponent.mole_fraction:
                 return fraction_of(
                     self.amount_of_substance, self.others('amount_of_substance')
                 )
-            case self.__class__.amount_of_substance:
+            case SolutionComponent.amount_of_substance:
                 return value_for_fraction(
                     self.mole_fraction, self.others('amount_of_substance')
                 )
@@ -506,39 +506,39 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
     def r8(self, solve_for):
         """w = m / Σ m"""
         match solve_for:
-            case self.__class__.mass_fraction:
+            case SolutionComponent.mass_fraction:
                 return fraction_of(self.mass, self.others('mass'))
-            case self.__class__.mass:
+            case SolutionComponent.mass:
                 return value_for_fraction(self.mass_fraction, self.others('mass'))
 
     @relation
     def r9(self, solve_for):
         """φ = V / Σ V (volumes before mixing)"""
         match solve_for:
-            case self.__class__.volume_fraction:
+            case SolutionComponent.volume_fraction:
                 return fraction_of(self.volume, self.others('volume'))
-            case self.__class__.volume:
+            case SolutionComponent.volume:
                 return value_for_fraction(self.volume_fraction, self.others('volume'))
 
     @relation(atol=FRACTION_ATOL)
     def r10(self, solve_for):
         """x = 1 - Σ x_others"""
         match solve_for:
-            case self.__class__.mole_fraction:
+            case SolutionComponent.mole_fraction:
                 return rest_of_one(self.others('mole_fraction'))
 
     @relation(atol=FRACTION_ATOL)
     def r11(self, solve_for):
         """w = 1 - Σ w_others"""
         match solve_for:
-            case self.__class__.mass_fraction:
+            case SolutionComponent.mass_fraction:
                 return rest_of_one(self.others('mass_fraction'))
 
     @relation(atol=FRACTION_ATOL)
     def r12(self, solve_for):
         """φ = 1 - Σ φ_others"""
         match solve_for:
-            case self.__class__.volume_fraction:
+            case SolutionComponent.volume_fraction:
                 return rest_of_one(self.others('volume_fraction'))
 
     def contributions(self) -> list['SolutionComponent']:
@@ -778,18 +778,18 @@ class Solution(CompositeSystem, EntryData):
     def r1(self, solve_for):
         """m = Σ m_i"""
         match solve_for:
-            case self.__class__.mass:
+            case Solution.mass:
                 return total(component.mass for component in self.components)
 
     @relation
     def r2(self, solve_for):
         """m = ρ · V"""
         match solve_for:
-            case self.__class__.mass:
+            case Solution.mass:
                 return self.density * self.measured_volume
-            case self.__class__.measured_volume:
+            case Solution.measured_volume:
                 return self.mass / self.density
-            case self.__class__.density:
+            case Solution.density:
                 return self.mass / self.measured_volume
 
     def normalize(self, archive: 'EntryArchive', logger: 'BoundLogger') -> None:
@@ -1024,18 +1024,18 @@ class SolutionComponentReference(SystemComponent, BaseSolutionComponent):
     def r1(self, solve_for):
         """m = ρ · V (ρ: density of the referenced solution)"""
         match solve_for:
-            case self.__class__.mass:
+            case SolutionComponentReference.mass:
                 return self.system.density * self.volume
-            case self.__class__.volume:
+            case SolutionComponentReference.volume:
                 return self.mass / self.system.density
 
     @relation
     def r2(self, solve_for):
         """m = f · m_solution"""
         match solve_for:
-            case self.__class__.mass:
+            case SolutionComponentReference.mass:
                 return self.fraction_used * self.system.mass
-            case self.__class__.fraction_used:
+            case SolutionComponentReference.fraction_used:
                 return (self.mass / self.system.mass).to('').magnitude
 
     def contributions(self) -> list[SolutionComponent]:

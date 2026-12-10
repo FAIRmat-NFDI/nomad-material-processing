@@ -28,11 +28,11 @@ can solve for; only these does `derive_values` fill in:
         def r1(self, solve_for):
             \"\"\"m = ρ · V\"\"\"
             match solve_for:
-                case self.__class__.mass:
+                case SolutionComponent.mass:
                     return self.density * self.volume
-                case self.__class__.volume:
+                case SolutionComponent.volume:
                     return self.mass / self.density
-                case self.__class__.density:
+                case SolutionComponent.density:
                     return self.mass / self.volume
 
         def normalize(self, archive, logger):
@@ -379,27 +379,46 @@ def _log_messages(
 # 4. Helpers
 def _try_derivation_of_value_from_relation(section, relation, solve_for):
     """The value of `solve_for` from `relation`, `None` if not computable."""
-    # The relation's `case` labels match the definition itself.
     definition = section.m_def.all_quantities[solve_for]
     try:
-        value = relation(section, definition)
+        value = relation(section, _SolveFor(definition))
     except (TypeError, ZeroDivisionError, NotComputable):
         return None
     if value is None:
-        # No label matched: `<ClassName>.<name>` is the definition of that class, which
-        # a subclass that redefines the quantity replaces.
         raise ValueError(
-            f'Relation {relation.__name__}: no case matches {solve_for} of '
-            f'{section.m_def.name}; write `case self.__class__.{solve_for}:`.'
+            f'Relation {relation.__name__} returns no value for {solve_for} of '
+            f'{section.m_def.name}.'
         )
     return value
+
+
+class _SolveFor:
+    """
+    The quantity a relation solves for, as the subject of its `match`. It equals every
+    definition of the same name, so that a label `<ClassName>.<quantity>` also matches
+    in a subclass that redefines the quantity, e.g. to change its description. The
+    definitions themselves are equal only to themselves.
+    """
+
+    def __init__(self, definition):
+        self.definition = definition
+
+    def __eq__(self, other):
+        return getattr(other, 'name', None) == self.definition.name
+
+    # Equal objects must have equal hashes; these are equal by name.
+    def __hash__(self):
+        return hash(self.definition.name)
+
+    def __repr__(self):
+        return f'solve_for {self.definition.name}'
 
 
 def _solved_for(method) -> tuple[str, ...]:
     """
     The quantity names in the `case` labels of `method`, in their order: the
     quantities the relation solves for. The first one stands for the equation when the
-    relation is checked. A label is `self.__class__.<name>` or `<ClassName>.<name>`.
+    relation is checked. A label is `<ClassName>.<name>` or `self.__class__.<name>`.
     """
     # The labels are read from the source, because Python evaluates them only when
     # the method runs. `dedent`: a method's source is indented in its class.
@@ -413,7 +432,7 @@ def _solved_for(method) -> tuple[str, ...]:
         if not (owner == 'self.__class__' or owner.isidentifier()):
             raise ValueError(
                 f'Relation {method.__name__}: write each case as '
-                '`case self.__class__.<quantity>:` or `case <ClassName>.<quantity>:`, '
+                '`case <ClassName>.<quantity>:` or `case self.__class__.<quantity>:`, '
                 f'not `{ast.unparse(case.pattern)}`.'
             )
         names.append(attribute.attr)
