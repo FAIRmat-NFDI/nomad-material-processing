@@ -183,8 +183,8 @@ from an entered concentration also gives the mass of the solution.
 
 | Relation of `Solution` | Equation |
 | --- | --- |
-| r1 | m = Σ m_i over all components |
-| r2 | m = ρ · V, with V = _measured_volume_ |
+| r1 | _mass_ = Σ _mass_ of all components |
+| r2 | _mass_ = _density_ · _measured_volume_ |
 
 !!! info
     NOMAD tells entered from derived values by what is stored in the raw file. The
@@ -228,8 +228,8 @@ The values of the component itself are related by two relations:
 
 | Relation of `SolutionComponent` | Equation |
 | --- | --- |
-| r1 | m = ρ · V |
-| r2 | n = m / M |
+| r1 | _mass_ = _density_ · _volume_ |
+| r2 | _amount_of_substance_ = _mass_ / _molar_mass_ |
 
 The molar mass is
 entered, or taken from PubChem (molecular weight; if that is missing, the exact mass
@@ -242,18 +242,18 @@ sums over all contributions. They equal the values of its substance if no other
 component brings the same substance. `Solution` derives them for all its components
 together with its own relations, because they read each other:
 
-| Relation of `SolutionComponent` | Quantity | Equation |
-| --- | --- | --- |
-| r3 | _molarity_ | c = n / V of the solution (_measured_volume_) |
-| r4 | _mass_concentration_ | γ = m / V of the solution |
-| r5 | _molality_ | b = n / Σ m of the solvent contributions |
-| r6 | _amount_per_solvent_volume_ | n / Σ V of the solvent contributions |
-| r7 | _mole_fraction_ | x = n / Σ n of all contributions |
-| r8 | _mass_fraction_ | w = m / Σ m of all contributions |
-| r9 | _volume_fraction_ | φ = V / Σ V of all contributions (before mixing) |
-| r10 | _mole_fraction_ | x = 1 − Σ x of the others |
-| r11 | _mass_fraction_ | w = 1 − Σ w of the others |
-| r12 | _volume_fraction_ | φ = 1 − Σ φ of the others |
+| Relation of `SolutionComponent` | Equation |
+| --- | --- |
+| r3 | _molarity_ = _amount_of_substance_ / _measured_volume_ of the solution |
+| r4 | _mass_concentration_ = _mass_ / _measured_volume_ of the solution |
+| r5 | _molality_ = _amount_of_substance_ / Σ _mass_ of the solvent contributions |
+| r6 | _amount_per_solvent_volume_ = _amount_of_substance_ / Σ _volume_ of the solvent contributions |
+| r7 | _mole_fraction_ = _amount_of_substance_ / Σ _amount_of_substance_ of all contributions |
+| r8 | _mass_fraction_ = _mass_ / Σ _mass_ of all contributions |
+| r9 | _volume_fraction_ = _volume_ / Σ _volume_ of all contributions (before mixing) |
+| r10 | _mole_fraction_ = 1 − Σ _mole_fraction_ of the others |
+| r11 | _mass_fraction_ = 1 − Σ _mass_fraction_ of the others |
+| r12 | _volume_fraction_ = 1 − Σ _volume_fraction_ of the others |
 
 They work in both directions: an entered concentration gives the amount and, with the
 molar mass, the mass of the component, for example 1 mol/L per solvent volume of
@@ -288,8 +288,8 @@ portion is converted to a mass with the density of the referenced solution:
 
 | Relation of `SolutionComponentReference` | Equation |
 | --- | --- |
-| r1 | m = ρ · V, with ρ the density of the referenced solution |
-| r2 | m = f · m of the referenced solution |
+| r1 | _mass_ = _density_ of the referenced solution · _volume_ |
+| r2 | _mass_ = _fraction_used_ · _mass_ of the referenced solution |
 
 Pouring or pipetting into another vessel never transfers all of a solution, so enter
 the measured mass or volume of the portion. If the other components were added to the referenced

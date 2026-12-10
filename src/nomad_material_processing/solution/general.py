@@ -435,7 +435,7 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
 
     @relation
     def r1(self, solve_for):
-        """m = ρ · V"""
+        """mass = density · volume"""
         match solve_for:
             case SolutionComponent.mass:
                 return self.density * self.volume
@@ -446,7 +446,7 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
 
     @relation
     def r2(self, solve_for):
-        """n = m / M"""
+        """amount_of_substance = mass / molar_mass"""
         match solve_for:
             case SolutionComponent.amount_of_substance:
                 return self.mass / self.molar_mass
@@ -455,7 +455,7 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
 
     @relation
     def r3(self, solve_for):
-        """c = n / V_solution"""
+        """molarity = amount_of_substance / volume of the solution"""
         match solve_for:
             case SolutionComponent.molarity:
                 return self.amount_of_substance / self.solution_volume()
@@ -464,7 +464,7 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
 
     @relation
     def r4(self, solve_for):
-        """γ = m / V_solution"""
+        """mass_concentration = mass / volume of the solution"""
         match solve_for:
             case SolutionComponent.mass_concentration:
                 return self.mass / self.solution_volume()
@@ -473,7 +473,7 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
 
     @relation
     def r5(self, solve_for):
-        """b = n / Σ m_solvents"""
+        """molality = amount_of_substance / Σ mass of the solvents"""
         match solve_for:
             case SolutionComponent.molality:
                 return self.amount_of_substance / self.total_of_solvents('mass')
@@ -482,7 +482,7 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
 
     @relation
     def r6(self, solve_for):
-        """n / Σ V_solvents"""
+        """amount_per_solvent_volume = amount_of_substance / Σ volume of the solvents"""
         match solve_for:
             case SolutionComponent.amount_per_solvent_volume:
                 return self.amount_of_substance / self.total_of_solvents('volume')
@@ -491,7 +491,7 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
 
     @relation
     def r7(self, solve_for):
-        """x = n / Σ n"""
+        """mole_fraction = amount_of_substance / Σ amount_of_substance"""
         match solve_for:
             case SolutionComponent.mole_fraction:
                 return fraction_of(
@@ -504,7 +504,7 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
 
     @relation
     def r8(self, solve_for):
-        """w = m / Σ m"""
+        """mass_fraction = mass / Σ mass"""
         match solve_for:
             case SolutionComponent.mass_fraction:
                 return fraction_of(self.mass, self.others('mass'))
@@ -513,7 +513,7 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
 
     @relation
     def r9(self, solve_for):
-        """φ = V / Σ V (volumes before mixing)"""
+        """volume_fraction = volume / Σ volume (volumes before mixing)"""
         match solve_for:
             case SolutionComponent.volume_fraction:
                 return fraction_of(self.volume, self.others('volume'))
@@ -522,21 +522,21 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
 
     @relation(atol=FRACTION_ATOL)
     def r10(self, solve_for):
-        """x = 1 - Σ x_others"""
+        """mole_fraction = 1 - Σ mole_fraction of the others"""
         match solve_for:
             case SolutionComponent.mole_fraction:
                 return rest_of_one(self.others('mole_fraction'))
 
     @relation(atol=FRACTION_ATOL)
     def r11(self, solve_for):
-        """w = 1 - Σ w_others"""
+        """mass_fraction = 1 - Σ mass_fraction of the others"""
         match solve_for:
             case SolutionComponent.mass_fraction:
                 return rest_of_one(self.others('mass_fraction'))
 
     @relation(atol=FRACTION_ATOL)
     def r12(self, solve_for):
-        """φ = 1 - Σ φ_others"""
+        """volume_fraction = 1 - Σ volume_fraction of the others"""
         match solve_for:
             case SolutionComponent.volume_fraction:
                 return rest_of_one(self.others('volume_fraction'))
@@ -776,14 +776,14 @@ class Solution(CompositeSystem, EntryData):
 
     @relation
     def r1(self, solve_for):
-        """m = Σ m_i"""
+        """mass = Σ mass of the components"""
         match solve_for:
             case Solution.mass:
                 return total(component.mass for component in self.components)
 
     @relation
     def r2(self, solve_for):
-        """m = ρ · V"""
+        """mass = density · measured_volume"""
         match solve_for:
             case Solution.mass:
                 return self.density * self.measured_volume
@@ -1022,7 +1022,7 @@ class SolutionComponentReference(SystemComponent, BaseSolutionComponent):
 
     @relation
     def r1(self, solve_for):
-        """m = ρ · V (ρ: density of the referenced solution)"""
+        """mass = density of the referenced solution · volume"""
         match solve_for:
             case SolutionComponentReference.mass:
                 return self.system.density * self.volume
@@ -1031,7 +1031,7 @@ class SolutionComponentReference(SystemComponent, BaseSolutionComponent):
 
     @relation
     def r2(self, solve_for):
-        """m = f · m_solution"""
+        """mass = fraction_used · mass of the referenced solution"""
         match solve_for:
             case SolutionComponentReference.mass:
                 return self.fraction_used * self.system.mass
