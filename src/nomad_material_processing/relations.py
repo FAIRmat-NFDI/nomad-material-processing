@@ -41,7 +41,10 @@ can solve for; only these does `derive_values` fill in:
 
 An input that is `None` makes a relation not computable: Python raises a `TypeError`
 for `None * ...`, which `derive_values` catches, so relations need no checks for
-missing values.
+missing values. A relation that reads another section that may be missing, e.g. the
+solution a component is in, raises `NotComputable` without it: `None.attribute`
+would raise an `AttributeError`, which is not caught, because a misspelt name raises
+it too.
 
 The file reads from top to bottom:
 
@@ -379,6 +382,7 @@ def _try_derivation_of_value_from_relation(section, relation, solve_for):
     except (TypeError, ZeroDivisionError, NotComputable):
         return None
     if value is None:
+        # Every quantity asked for has its `case`, so a missing `return` is a bug.
         raise ValueError(
             f'Relation {relation.__name__} returns no value for {solve_for} of '
             f'{section.m_def.name}.'

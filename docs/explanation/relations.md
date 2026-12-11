@@ -49,10 +49,17 @@ Rules:
   `TypeError` (`None * ...`) or a `ZeroDivisionError`; both mean "not computable yet",
   and the relation is tried again in the next pass.
 - **Inputs that allow no value** raise `NotComputable`, e.g. a fraction of 1 or more
-  where the part of a total is computed. So does a method that looks up another
-  section that is not there, e.g. `solution()` of a component outside a solution.
+  where the part of a total is computed.
+- **Sections that may be missing** are checked first, and the relation raises
+  `NotComputable` without them. `None.measured_volume` would raise an
+  `AttributeError`, which is not caught, because a misspelt name raises it too:
+
+  ```py
+  if not self.is_in_solution():
+      raise NotComputable
+  ```
 - **Values of other sections are inputs only.** A relation may read values of other
-  sections, e.g. `self.system.density` or `self.solution().measured_volume`, but it is
+  sections, e.g. `self.system.density` or `self.solution()`, but it is
   only used to set the quantities in its `case` labels, which belong to its own
   section.
 - **Sums** use `total(...)` from `nomad_material_processing.utils`, which counts a
@@ -75,9 +82,7 @@ Rules:
 
   ```py
   case SolutionComponent.mass_fraction:
-      return self.mass / total(
-          c.mass for c in self.solution().contributions()
-      )
+      return self.mass / total(c.mass for c in self.solution().contributions())
   case SolutionComponent.mass:
       return inverse_of_fraction(
           self.mass_fraction,
