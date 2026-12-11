@@ -269,8 +269,8 @@ relations if they add up to 1 within 0.01, also for a small fraction.
 
 The sub-section _molar_concentration_ is deprecated and kept for existing entries;
 enter _molarity_ instead. Its _measured_concentration_ serves as the molarity if
-that is empty, and its _calculated_concentration_ is the amount divided by the
-measured, else the calculated, volume.
+that is empty. Its _calculated_concentration_ is no longer filled; saved values of
+existing entries are kept.
 
 __`SolutionComponentReference`__ makes a reference to another `Solution` entry and
 specifies the portion of it that is used. The referenced solution stays one component

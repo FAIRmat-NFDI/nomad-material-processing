@@ -120,11 +120,11 @@ class MolarConcentration(ArchiveSection):
     calculated_concentration = Quantity(
         type=float,
         description="""
-        The amount of substance of the component divided by `measured_volume` of the
-        solution, else by `calculated_volume` (the sum of the volumes of all components
-        before mixing). Kept for existing entries; see `molarity` for the amount per
-        volume of the final solution and `amount_per_solvent_volume` for the amount per
-        volume of the solvents.
+        Deprecated: no longer filled; saved values of existing entries are kept. It was
+        the amount of substance of the component divided by `measured_volume` of the
+        solution, else by `calculated_volume` (the sum of the volumes of the components
+        before mixing). See `molarity` for the amount per volume of the final solution
+        and `amount_per_solvent_volume` for the amount per volume of the solvents.
         """,
         a_eln=ELNAnnotation(
             defaultDisplayUnit='mol / liter',
@@ -620,21 +620,6 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
             return False
         return True
 
-    def _fill_legacy_molar_concentration(self, volume: Quantity) -> None:
-        """
-        Fills the deprecated `molar_concentration.calculated_concentration`, which
-        saved entries and existing apps may still read: the amount of substance
-        divided by `volume`. Without a volume, nothing is filled.
-        """
-        if not volume:
-            return
-        if not self.molar_concentration:
-            self.molar_concentration = MolarConcentration()
-        if self.amount_of_substance:
-            self.molar_concentration.calculated_concentration = (
-                self.amount_of_substance / volume
-            )
-
     def normalize(self, archive: 'EntryArchive', logger: 'BoundLogger') -> None:
         """
         Looks up the substance in PubChem if only its name is given and derives the
@@ -856,10 +841,6 @@ class Solution(CompositeSystem, EntryData):
                     )
 
         self.list_substances(logger)
-        legacy_volume = self.measured_volume or self.calculated_volume
-        for section in [*self.components, *self.solvents, *self.solutes]:
-            if isinstance(section, SolutionComponent):
-                section._fill_legacy_molar_concentration(legacy_volume)
 
         # TODO check if the elemental_composition is adjusted based on the volume used
         # of the starter solutions

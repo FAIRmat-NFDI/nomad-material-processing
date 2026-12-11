@@ -58,13 +58,9 @@ def test_solution():
     )
     starter_solution_archive.data = starter_solution
     normalize_all(starter_solution_archive)
-    starter_water_concentration = starter_solution_archive.data.solvents[
-        0
-    ].molar_concentration.calculated_concentration
+    starter_water_concentration = starter_solution_archive.data.solvents[0].molarity
     starter_water_amount = starter_solution_archive.data.solvents[0].amount_of_substance
-    starter_salt_concentration = starter_solution_archive.data.solutes[
-        0
-    ].molar_concentration.calculated_concentration
+    starter_salt_concentration = starter_solution_archive.data.solutes[0].molarity
     starter_salt_mass = starter_solution_archive.data.solutes[0].mass
 
     assert starter_water_concentration.to('mol/l').magnitude == pytest.approx(
@@ -84,6 +80,7 @@ def test_solution():
     # step 1: portioning the starter solution (one fifth)
     main_solution_archive.data = Solution(
         name='Diluted Solution',
+        measured_volume=0.1 * ureg('l'),
         components=[
             SolutionComponentReference(
                 system=starter_solution,
@@ -92,9 +89,7 @@ def test_solution():
         ],
     )
     normalize_all(main_solution_archive)
-    assert main_solution_archive.data.solvents[
-        0
-    ].molar_concentration.calculated_concentration.to(
+    assert main_solution_archive.data.solvents[0].molarity.to(
         'mol/l'
     ).magnitude == pytest.approx(
         starter_water_concentration.to('mol/l').magnitude, rel=1e-3
@@ -102,9 +97,7 @@ def test_solution():
     assert main_solution_archive.data.solvents[0].amount_of_substance.to(
         'mol'
     ).magnitude == pytest.approx(starter_water_amount.to('mol').magnitude / 5, rel=1e-3)
-    assert main_solution_archive.data.solutes[
-        0
-    ].molar_concentration.calculated_concentration.to(
+    assert main_solution_archive.data.solutes[0].molarity.to(
         'mol/l'
     ).magnitude == pytest.approx(
         starter_salt_concentration.to('mol/l').magnitude, rel=1e-3
@@ -116,6 +109,7 @@ def test_solution():
     # step 2: diluting the solution (double the volume of water)
     main_solution_archive.data = Solution(
         name='Diluted Solution',
+        measured_volume=0.2 * ureg('l'),
         components=[
             SolutionComponentReference(
                 system=starter_solution,
@@ -129,9 +123,7 @@ def test_solution():
         ],
     )
     normalize_all(main_solution_archive)
-    assert main_solution_archive.data.solvents[
-        0
-    ].molar_concentration.calculated_concentration.to(
+    assert main_solution_archive.data.solvents[0].molarity.to(
         'mol/l'
     ).magnitude == pytest.approx(
         starter_water_concentration.to('mol/l').magnitude, rel=1e-3
@@ -141,9 +133,7 @@ def test_solution():
     ).magnitude == pytest.approx(
         (starter_water_amount.to('mol').magnitude / 5) * 2, rel=1e-3
     )
-    assert main_solution_archive.data.solutes[
-        0
-    ].molar_concentration.calculated_concentration.to(
+    assert main_solution_archive.data.solutes[0].molarity.to(
         'mol/l'
     ).magnitude == pytest.approx(
         starter_salt_concentration.to('mol/l').magnitude / 2, rel=1e-3
@@ -154,9 +144,7 @@ def test_solution():
 
     # finally, quantities in the starter solution should stay the same
     # after all normalizations
-    assert starter_solution_archive.data.solvents[
-        0
-    ].molar_concentration.calculated_concentration.to(
+    assert starter_solution_archive.data.solvents[0].molarity.to(
         'mol/l'
     ).magnitude == pytest.approx(
         starter_water_concentration.to('mol/l').magnitude, rel=1e-3
@@ -164,9 +152,7 @@ def test_solution():
     assert starter_solution_archive.data.solvents[0].amount_of_substance.to(
         'mol'
     ).magnitude == pytest.approx(starter_water_amount.to('mol').magnitude, rel=1e-3)
-    assert starter_solution_archive.data.solutes[
-        0
-    ].molar_concentration.calculated_concentration.to(
+    assert starter_solution_archive.data.solutes[0].molarity.to(
         'mol/l'
     ).magnitude == pytest.approx(
         starter_salt_concentration.to('mol/l').magnitude, rel=1e-3
