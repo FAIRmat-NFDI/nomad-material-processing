@@ -254,7 +254,9 @@ def derive_values(
         for name in relation.quantities
     ]
 
-    while True:
+    # Each sweep but the last fills at least one quantity, and a filled quantity
+    # stays filled, so there are never more sweeps than options.
+    for _ in range(len(derivation_options)):
         used_a_relation = False
         for section, relation, name, quantity_derivation_history in derivation_options:
             if getattr(section, name) is not None:
