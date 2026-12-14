@@ -681,7 +681,6 @@ class Solution(CompositeSystem, EntryData):
     0.5 M (from the stock), and one NaCl solute with 0.6 M.
     """
 
-    # TODO make the solvents, solutes, and elemental_composition subsection noneditable.
     m_def = Section(
         categories=[SolutionCategory],
         description='A homogeneous liquid mixture composed of two or more substances.',
@@ -704,6 +703,10 @@ class Solution(CompositeSystem, EntryData):
                     'solvents',
                     'solutes',
                 ],
+                # Derived by `normalize`, which overwrites anything entered there.
+                editable=Filter(
+                    exclude=['elemental_composition', 'solvents', 'solutes']
+                ),
             ),
         ),
     )
@@ -786,11 +789,12 @@ class Solution(CompositeSystem, EntryData):
         link='https://doi.org/10.1351/goldbook.S05746',
         section_def=SolutionComponent,
         description="""
-        The liquids that dissolve the other components, e.g. water or DMF. Their total
-        mass and volume are the reference for `molality` and
-        `amount_per_solvent_volume` of the solutes. Derived: one entry per substance
-        with the role solvent, merged from all components that bring it, e.g. water
-        added directly and water from a stock solution, with the summed values.
+        Derived, not entered: enter solvents under `components`. One entry per
+        substance with the role solvent, merged from all components that bring it,
+        e.g. water added directly and water from a stock solution, with the summed
+        values. Solvents are the liquids that dissolve the other components, e.g.
+        water or DMF; their total mass and volume are the reference for `molality`
+        and `amount_per_solvent_volume` of the solutes.
         """,
         repeats=True,
     )
@@ -798,9 +802,10 @@ class Solution(CompositeSystem, EntryData):
         link='https://doi.org/10.1351/goldbook.S05744',
         section_def=SolutionComponent,
         description="""
-        The substances dissolved in the solvents, e.g. a salt or a precursor. Derived:
-        one entry per substance with the role solute, merged from all components that
-        bring it, with the summed values.
+        Derived, not entered: enter solutes under `components`. One entry per
+        substance with the role solute, merged from all components that bring it,
+        with the summed values. Solutes are the substances dissolved in the
+        solvents, e.g. a salt or a precursor.
         """,
         repeats=True,
     )
