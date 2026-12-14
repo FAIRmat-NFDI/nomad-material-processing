@@ -1,5 +1,6 @@
-# A dilution: 100 mL of the salt water stock (salt_water_stock.archive.yaml, upload
-# it in the same upload) and 100 mL of water. Expected after processing: the portion
+# A dilution: 100 mL of the salt water stock and 100 mL of water. Upload the folder
+# solution_examples as a whole: the reference is resolved from the root of the
+# upload, so it names the folder. Expected after processing: the portion
 # has mass 102 g and fraction_used 0.2, and brings 100 g water and 2 g NaCl
 # (`substances`); solvents list one water of 200 g, solutes one NaCl of 2 g with
 # molarity 0.171 mol/L; calculated_volume 200 mL.
@@ -11,7 +12,7 @@ data:
   components:
   - m_def: nomad_material_processing.solution.general.SolutionComponentReference
     name: Salt water stock
-    system: '../upload/archive/mainfile/salt_water_stock.archive.yaml#data'
+    system: '../upload/archive/mainfile/solution_examples/salt_water_stock.archive.yaml#data'
     volume: 0.1
   - m_def: nomad_material_processing.solution.general.SolutionComponent
     name: Water
