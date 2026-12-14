@@ -21,8 +21,31 @@ from typing import TYPE_CHECKING
 
 import yaml
 
+from nomad_material_processing.relations import NotComputable
+from nomad_material_processing.utils import total
+
 if TYPE_CHECKING:
     from nomad.datamodel import EntryArchive
+
+
+def inverse_of_fraction(fraction: float, others):
+    """
+    The value that is `fraction` of the total of itself and `others`: the inverse of
+    fraction = value / Σ values. The total contains the value that is looked for, so
+    it is written with the others: value = fraction / (1 - fraction) · Σ others.
+    """
+    if fraction is not None and not 0 <= fraction < 1:
+        raise NotComputable
+    return fraction / (1 - fraction) * total(others)
+
+
+def rest_of_one(fractions) -> float:
+    """1 - Σ fractions: what is left of the whole for one more fraction."""
+    # Starting from 0, so that without other fractions the rest is 1.
+    rest = 1 - total([0.0, *fractions])
+    if rest < 0:
+        raise NotComputable
+    return rest
 
 
 def get_reference(upload_id, entry_id):

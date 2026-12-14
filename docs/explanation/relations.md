@@ -38,7 +38,9 @@ Rules:
   unsets after a disagreement, only the quantities with a `case`. A quantity the
   relation only reads, e.g. the component masses in m = Σ m_i, gets no `case`; the
   relation is still checked with it. The first `case` stands for the equation when
-  the relation is checked.
+  the relation is checked. Only the labels of `match solve_for` count: another
+  `match` in the relation, e.g. on a shape to choose the formula, names nothing. A
+  relation without `match solve_for` raises a `ValueError`.
 - **Each label is `<ClassName>.<quantity>`,** the definition of the quantity, so that
   an IDE can check it, go to it and rename it. `self.__class__.<quantity>` works too. The name must
   be the quantity's own name, not an alias. A label matches by this name, so both forms
@@ -75,7 +77,7 @@ Rules:
   ```
 
 - **Fractions of a total** are written as they read, value / Σ values. Their
-  inverse needs `inverse_of_fraction(fraction, others)` from `relations`, because
+  inverse needs `inverse_of_fraction(fraction, others)` from `solution.utils`, because
   the total contains the value that is looked for; `rest_of_one(fractions)` gives 1
   minus the other fractions. Both raise `NotComputable` where no value exists, e.g.
   for other fractions above 1:

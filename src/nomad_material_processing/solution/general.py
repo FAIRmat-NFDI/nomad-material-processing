@@ -34,14 +34,14 @@ from nomad.metainfo import (
 from nomad_material_processing import relations
 from nomad_material_processing.relations import (
     NotComputable,
-    inverse_of_fraction,
     populated,
     relation,
-    rest_of_one,
 )
 from nomad_material_processing.solution.utils import (
     create_archive,
     create_unique_filename,
+    inverse_of_fraction,
+    rest_of_one,
 )
 from nomad_material_processing.utils import (
     components_left_out_of_mass_up_to_v1_0_7,

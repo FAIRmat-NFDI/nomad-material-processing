@@ -48,8 +48,7 @@ it too.
 
 The file reads from top to bottom:
 
-1. Writing relations: `relation`, `NotComputable`, and the fractions of a total:
-   `inverse_of_fraction`, `rest_of_one`.
+1. Writing relations: `relation`, `NotComputable`.
 2. Inspecting sections: `populated`, `derivable_quantities`.
 3. Applying relations: `derive_values`, then its steps in the order they run.
 4. Helpers used by the steps.
@@ -60,7 +59,7 @@ import inspect
 import textwrap
 from typing import TYPE_CHECKING
 
-from nomad_material_processing.utils import RTOL, total
+from nomad_material_processing.utils import RTOL
 
 if TYPE_CHECKING:
     from structlog.stdlib import BoundLogger
@@ -73,9 +72,7 @@ __all__ = [
     'derive_values',
     'populated',
     'derivable_quantities',
-    'inverse_of_fraction',
     'relation',
-    'rest_of_one',
 ]
 
 
@@ -119,26 +116,6 @@ def relation(
 
 class NotComputable(Exception):
     """Raised by a relation whose inputs allow no value, e.g. a fraction above 1."""
-
-
-def inverse_of_fraction(fraction: float, others):
-    """
-    The value that is `fraction` of the total of itself and `others`: the inverse of
-    fraction = value / Σ values. The total contains the value that is looked for, so
-    it is written with the others: value = fraction / (1 - fraction) · Σ others.
-    """
-    if fraction is not None and not 0 <= fraction < 1:
-        raise NotComputable
-    return fraction / (1 - fraction) * total(others)
-
-
-def rest_of_one(fractions) -> float:
-    """1 - Σ fractions: what is left of the whole for one more fraction."""
-    # Starting from 0, so that without other fractions the rest is 1.
-    rest = 1 - total([0.0, *fractions])
-    if rest < 0:
-        raise NotComputable
-    return rest
 
 
 # 2. Inspecting sections
@@ -223,9 +200,10 @@ def derive_values(
 
     1. Sets every empty quantity that a relation can compute, until none can be set.
        A quantity that has a value is never changed.
-    2. Checks each relation whose quantities all have a value, with the tolerance
-       `rtol` of the relation. If one does not hold, every quantity of the section's
-       relations that is not in its entered set is unset.
+    2. Checks each relation whose quantities all have a value: it holds if the
+       difference is within its `atol` or the relative difference within its `rtol`.
+       If one does not hold, every quantity of the section's relations that is not
+       in its entered set is unset.
 
     Nothing is logged unless the events are named in `log_events` and a `logger` is
     given; see `LOG_EVENTS`. A disagreement is reported in one message per section,
@@ -260,7 +238,7 @@ def derive_values(
         used_a_relation = False
         for section, relation, name, quantity_derivation_history in derivation_options:
             if getattr(section, name) is not None:
-                continue
+                continue # only fill in empty quantities
             value = _try_derivation_of_value_from_relation(section, relation, name)
             if value is not None:
                 setattr(section, name, value)
@@ -277,20 +255,21 @@ def derive_values(
         deviations = {
             relation: deviation
             for relation in relations
-            if (deviation := _relative_deviation(section, relation)) is not None
+            if (deviation := _deviation(section, relation)) is not None
         }
-        messages = _log_messages(
-            section, relations, deviations, quantity_derivation_history, entered_values
-        )
         if any(deviation > relation.rtol for relation, deviation in deviations.items()):
+            # If one deviation is detected, reset all derived quantities.
             for name in derivable_quantities(section, group) - entered_values:
                 setattr(section, name, None)
+        messages = _log_messages(
+                    section, relations, deviations, quantity_derivation_history, entered_values
+                )
         for event, message in messages.items():
             if logger is not None and event in log_events:
-                getattr(logger, LOG_EVENTS[event])(message)
+                getattr(logger, LOG_EVENTS[event])(message) #Log any events according to the log level specified in LOG_EVENTS
 
 
-def _relative_deviation(section, relation) -> float | None:
+def _deviation(section, relation) -> float | None:
     """
     How far `relation` is from holding: the difference between its first quantity and
     the value the relation gives for it, relative to the larger of the two, so that it
@@ -421,15 +400,35 @@ class _SolveFor:
 
 def _solvable_for(method) -> tuple[str, ...]:
     """
-    The quantity names in the `case` labels of `method`, in their order: the
-    quantities the relation solves for. The first one stands for the equation when the
-    relation is checked. A label is `<ClassName>.<name>` or `self.__class__.<name>`.
+    The quantity names in the `case` labels of `match solve_for` in `method`, in their
+    order: the quantities the relation solves for. The first one stands for the
+    equation when the relation is checked. A label is `<ClassName>.<name>` or
+    `self.__class__.<name>`. Other `match` statements in the method are not read.
     """
     # The labels are read from the source, because Python evaluates them only when
     # the method runs. `dedent`: a method's source is indented in its class.
-    tree = ast.parse(textwrap.dedent(inspect.getsource(method)))
+    function = ast.parse(textwrap.dedent(inspect.getsource(method))).body[0]
+    parameters = [argument.arg for argument in function.args.args]
+    if len(parameters) != 2:  # noqa: PLR2004
+        raise ValueError(
+            f'Relation {method.__name__}: write it as a method `(self, solve_for)`.'
+        )
+    solve_for = parameters[1]
+    cases = [
+        case
+        for node in ast.walk(function)
+        if isinstance(node, ast.Match)
+        and isinstance(node.subject, ast.Name)
+        and node.subject.id == solve_for
+        for case in node.cases
+    ]
+    if not cases:
+        raise ValueError(
+            f'Relation {method.__name__}: write a `match {solve_for}:` with a '
+            '`case` for each quantity the relation solves for.'
+        )
     names = []
-    for case in (node for node in ast.walk(tree) if isinstance(node, ast.match_case)):
+    for case in cases:
         attribute = getattr(case.pattern, 'value', None)
         owner = (
             ast.unparse(attribute.value) if isinstance(attribute, ast.Attribute) else ''
