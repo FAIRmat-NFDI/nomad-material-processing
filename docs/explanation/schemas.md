@@ -175,8 +175,8 @@ _before mixing_ (as weighed or pipetted), to the _final solution_ (concentration
 fractions), to the solution _after mixing_, or is _invariant_ (before and after
 mixing), e.g. masses and amounts of substance, which mixing does not change. Volumes
 are not additive:
-_calculated_volume_ is the sum of the component volumes before mixing, written only if
-every component has a volume; _measured_volume_ is the volume of the solution.
+_calculated_volume_ is the sum of the component volumes before mixing, derived anew
+in every normalization and only if every component has a volume, entered or derived; _measured_volume_ is the volume of the solution.
 Concentrations per volume of solution use _measured_volume_ only. It can be entered,
 or derived from _mass_ and an entered _density_. The _mass_ of the solution is the sum
 of the masses of all components, derived only if every component has a mass. The

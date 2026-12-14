@@ -238,7 +238,7 @@ def derive_values(
         used_a_relation = False
         for section, relation, name, quantity_derivation_history in derivation_options:
             if getattr(section, name) is not None:
-                continue # only fill in empty quantities
+                continue  # only fill in empty quantities
             value = _try_derivation_of_value_from_relation(section, relation, name)
             if value is not None:
                 setattr(section, name, value)
@@ -257,16 +257,18 @@ def derive_values(
             for relation in relations
             if (deviation := _deviation(section, relation)) is not None
         }
+        # Built before the reset below, because the messages name derived values.
+        messages = _log_messages(
+            section, relations, deviations, quantity_derivation_history, entered_values
+        )
         if any(deviation > relation.rtol for relation, deviation in deviations.items()):
             # If one deviation is detected, reset all derived quantities.
             for name in derivable_quantities(section, group) - entered_values:
                 setattr(section, name, None)
-        messages = _log_messages(
-                    section, relations, deviations, quantity_derivation_history, entered_values
-                )
         for event, message in messages.items():
             if logger is not None and event in log_events:
-                getattr(logger, LOG_EVENTS[event])(message) #Log any events according to the log level specified in LOG_EVENTS
+                # Each event is logged at the level given in LOG_EVENTS.
+                getattr(logger, LOG_EVENTS[event])(message)
 
 
 def _deviation(section, relation) -> float | None:

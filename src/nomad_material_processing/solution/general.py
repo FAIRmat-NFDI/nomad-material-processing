@@ -834,24 +834,34 @@ class Solution(CompositeSystem, EntryData):
             case Solution.density:
                 return self.mass / self.measured_volume
 
+    @relation
+    def r3(self, solve_for):
+        """calculated_volume = Σ volume of the components"""
+        match solve_for:
+            case Solution.calculated_volume:
+                return total(component.volume for component in self.components)
+
     def normalize(self, archive: 'EntryArchive', logger: 'BoundLogger') -> None:
         """
         Derives the missing values of the solution and of all contributions of its
         components, in one call of `relations.derive_values`, then merges the
-        contributions into `solvents` and `solutes` (`list_substances`). Entered
-        values are never changed. NOMAD normalizes the components first: each
-        `SolutionComponent` has its PubChem data and molar mass, and each
-        `SolutionComponentReference` its part used and `substances`.
+        contributions into `solvents` and `solutes`
+        (`merge_contributions_of_every_substance`). Entered values are never changed.
+        NOMAD normalizes the components first: each `SolutionComponent` has its
+        PubChem data and molar mass, and each `SolutionComponentReference` its part
+        used and `substances`.
 
         Args:
             archive (EntryArchive): A NOMAD archive.
             logger (BoundLogger): A structlog logger.
         """
         self.remove_partial_mass_saved_up_to_v1_0_7(logger)
+        # Never entered, but saved: cleared so that it is derived again from the
+        # current component volumes instead of being kept as an entered value.
+        self.calculated_volume = None
         # What was entered, before anything is derived: only these values are kept
         # when entered values do not agree.
         entered = populated(self)
-        self.calculate_volume(logger)
 
         # The totals of the solution and the values of every contribution in it feed
         # each other, e.g. an entered concentration gives a component its mass, which
@@ -877,10 +887,9 @@ class Solution(CompositeSystem, EntryData):
                         f'known: the mass of "{self.name}" is not derived.'
                     )
 
-        self.list_substances(logger)
+        self.merge_contributions_of_every_substance(logger)
 
-        # TODO check if the elemental_composition is adjusted based on the volume used
-        # of the starter solutions
+        # Derived again by `CompositeSystem.normalize`, which fills it only when empty.
         self.elemental_composition = []
         super().normalize(archive, logger)
 
@@ -936,7 +945,7 @@ class Solution(CompositeSystem, EntryData):
             and component.fraction_used is None
         ]
 
-    def list_substances(self, logger: 'BoundLogger | None') -> None:
+    def merge_contributions_of_every_substance(self, logger: 'BoundLogger | None') -> None:
         """
         Merges the contributions into the substances of the solution: contributions
         with the same role and PubChem compound become one entry (`sum_of`), e.g.
@@ -964,28 +973,6 @@ class Solution(CompositeSystem, EntryData):
         substances = [self.sum_of(group) for group in by_substance.values()]
         self.solvents = [s for s in substances if s.component_role == 'Solvent']
         self.solutes = [s for s in substances if s.component_role != 'Solvent']
-
-    def calculate_volume(self, logger: 'BoundLogger' = None) -> None:
-        """
-        Sets `calculated_volume` to the sum of the volumes of all components before
-        mixing, if every component has a volume. Warns about a solvent without volume.
-
-        Args:
-            logger (BoundLogger): A structlog logger.
-        """
-        for component in self.components:
-            is_solvent = getattr(component, 'component_role', None) == 'Solvent'
-            if logger and is_solvent and component.volume is None:
-                logger.warning(
-                    f'The volume of the solvent component "{component.name}" is '
-                    'missing.'
-                )
-        try:
-            self.calculated_volume = total(
-                component.volume for component in self.components
-            )
-        except TypeError:
-            self.calculated_volume = None
 
     @staticmethod
     def sum_of(contributions: list[SolutionComponent]) -> SolutionComponent:
