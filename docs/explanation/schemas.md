@@ -252,8 +252,8 @@ together with its own relations, because they read each other:
 | --- | --- |
 | r3 | _molarity_ = _amount_of_substance_ / _measured_volume_ of the solution |
 | r4 | _mass_concentration_ = _mass_ / _measured_volume_ of the solution |
-| r5 | _molality_ = _amount_of_substance_ / Σ _mass_ of the solvent contributions |
-| r6 | _amount_per_solvent_volume_ = _amount_of_substance_ / Σ _volume_ of the solvent contributions |
+| r5 | _molality_ = _amount_of_substance_ / Σ _mass_ of the solvent contributions; solutes only |
+| r6 | _amount_per_solvent_volume_ = _amount_of_substance_ / Σ _volume_ of the solvent contributions; solutes only |
 | r7 | _mole_fraction_ = _amount_of_substance_ / Σ _amount_of_substance_ of all contributions |
 | r8 | _mass_fraction_ = _mass_ / Σ _mass_ of all contributions |
 | r9 | _volume_fraction_ = _volume_ / Σ _volume_ of all contributions (before mixing) |
@@ -268,8 +268,8 @@ is missing, it is 1 minus the others (r10 to r12). Fractions agree with these
 relations if they add up to 1 within 0.01, also for a small fraction.
 
 The sub-section _molar_concentration_ is deprecated and kept for existing entries;
-enter _molarity_ instead. Its _measured_concentration_ serves as the molarity if
-that is empty. Its _calculated_concentration_ is no longer filled; saved values of
+enter _molarity_ instead. Its _measured_concentration_ can no longer be entered; a
+saved value serves as the molarity if that is empty. Its _calculated_concentration_ is no longer filled; saved values of
 existing entries are kept.
 
 __`SolutionComponentReference`__ makes a reference to another `Solution` entry and

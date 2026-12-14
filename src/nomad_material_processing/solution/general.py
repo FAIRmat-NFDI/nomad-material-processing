@@ -33,7 +33,7 @@ from nomad.metainfo import (
 
 from nomad_material_processing import relations
 from nomad_material_processing.relations import (
-    NotComputable,
+    NotApplicable,
     populated,
     relation,
 )
@@ -134,13 +134,13 @@ class MolarConcentration(ArchiveSection):
     measured_concentration = Quantity(
         type=float,
         description="""
-        The concentration observed or measured with some characterization technique.
-        Serves as the `molarity` of the component if that is not entered.
+        Deprecated: no longer entered; enter `molarity` of the component instead. A
+        saved value of an existing entry is kept and serves as the `molarity` of the
+        component if that is empty. It was the concentration observed or measured
+        with some characterization technique.
         """,
         a_eln=ELNAnnotation(
-            component='NumberEditQuantity',
             defaultDisplayUnit='mol / liter',
-            minValue=0,
         ),
         unit='mol / liter',
     )
@@ -464,7 +464,7 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
     def r3(self, solve_for):
         """molarity = amount_of_substance / volume of the solution"""
         if not self.is_in_solution():
-            raise NotComputable
+            raise NotApplicable
         match solve_for:
             case SolutionComponent.molarity:
                 return self.amount_of_substance / self.solution().measured_volume
@@ -475,7 +475,7 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
     def r4(self, solve_for):
         """mass_concentration = mass / volume of the solution"""
         if not self.is_in_solution():
-            raise NotComputable
+            raise NotApplicable
         match solve_for:
             case SolutionComponent.mass_concentration:
                 return self.mass / self.solution().measured_volume
@@ -485,8 +485,10 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
     @relation
     def r5(self, solve_for):
         """molality = amount_of_substance / Σ mass of the solvents"""
-        if not self.is_in_solution():
-            raise NotComputable
+        # Defined for solutes: a solvent per mass or volume of the solvents has no
+        # meaning.
+        if not self.is_in_solution() or self.component_role == 'Solvent':
+            raise NotApplicable
         match solve_for:
             case SolutionComponent.molality:
                 return self.amount_of_substance / total(
@@ -500,8 +502,10 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
     @relation
     def r6(self, solve_for):
         """amount_per_solvent_volume = amount_of_substance / Σ volume of the solvents"""
-        if not self.is_in_solution():
-            raise NotComputable
+        # Defined for solutes: a solvent per mass or volume of the solvents has no
+        # meaning.
+        if not self.is_in_solution() or self.component_role == 'Solvent':
+            raise NotApplicable
         match solve_for:
             case SolutionComponent.amount_per_solvent_volume:
                 return self.amount_of_substance / total(
@@ -516,7 +520,7 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
     def r7(self, solve_for):
         """mole_fraction = amount_of_substance / Σ amount_of_substance"""
         if not self.is_in_solution():
-            raise NotComputable
+            raise NotApplicable
         match solve_for:
             case SolutionComponent.mole_fraction:
                 return self.amount_of_substance / total(
@@ -535,7 +539,7 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
     def r8(self, solve_for):
         """mass_fraction = mass / Σ mass"""
         if not self.is_in_solution():
-            raise NotComputable
+            raise NotApplicable
         match solve_for:
             case SolutionComponent.mass_fraction:
                 return self.mass / total(
@@ -551,7 +555,7 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
     def r9(self, solve_for):
         """volume_fraction = volume / Σ volume (volumes before mixing)"""
         if not self.is_in_solution():
-            raise NotComputable
+            raise NotApplicable
         match solve_for:
             case SolutionComponent.volume_fraction:
                 return self.volume / total(
@@ -567,7 +571,7 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
     def r10(self, solve_for):
         """mole_fraction = 1 - Σ mole_fraction of the others"""
         if not self.is_in_solution():
-            raise NotComputable
+            raise NotApplicable
         match solve_for:
             case SolutionComponent.mole_fraction:
                 return rest_of_one(
@@ -581,7 +585,7 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
     def r11(self, solve_for):
         """mass_fraction = 1 - Σ mass_fraction of the others"""
         if not self.is_in_solution():
-            raise NotComputable
+            raise NotApplicable
         match solve_for:
             case SolutionComponent.mass_fraction:
                 return rest_of_one(
@@ -595,7 +599,7 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
     def r12(self, solve_for):
         """volume_fraction = 1 - Σ volume_fraction of the others"""
         if not self.is_in_solution():
-            raise NotComputable
+            raise NotApplicable
         match solve_for:
             case SolutionComponent.volume_fraction:
                 return rest_of_one(
@@ -629,7 +633,7 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
         """
         Looks up the substance in PubChem if only its name is given and derives the
         missing values from the relations; in a solution, the solution derives them.
-        An entered `measured_concentration` serves as `molarity` if that is empty.
+        A saved `measured_concentration` serves as `molarity` if that is empty.
         Entered values are never changed.
 
         Args:
@@ -919,7 +923,7 @@ class Solution(CompositeSystem, EntryData):
         known: the sums would miss its substances.
         """
         if self.parts_not_known():
-            raise NotComputable
+            raise NotApplicable
         return [
             contribution
             for component in self.components

@@ -1,0 +1,21 @@
+# A dilution: 100 mL of the salt water stock (salt_water_stock.archive.yaml, upload
+# it in the same upload) and 100 mL of water. Expected after processing: the portion
+# has mass 102 g and fraction_used 0.2, and brings 100 g water and 2 g NaCl
+# (`substances`); solvents list one water of 200 g, solutes one NaCl of 2 g with
+# molarity 0.171 mol/L; calculated_volume 200 mL.
+# Units as stored: mass in kg, volume in L, density in g/mL.
+data:
+  m_def: nomad_material_processing.solution.general.Solution
+  name: Diluted salt water
+  measured_volume: 0.2
+  components:
+  - m_def: nomad_material_processing.solution.general.SolutionComponentReference
+    name: Salt water stock
+    system: '../upload/archive/mainfile/salt_water_stock.archive.yaml#data'
+    volume: 0.1
+  - m_def: nomad_material_processing.solution.general.SolutionComponent
+    name: Water
+    substance_name: Water
+    component_role: Solvent
+    volume: 0.1
+    density: 1.0

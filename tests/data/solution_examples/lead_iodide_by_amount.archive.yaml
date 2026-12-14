@@ -1,0 +1,21 @@
+# A solute entered as amount of substance: 2 mmol lead iodide dissolved in 2 mL DMF.
+# No measured volume of the solution, so molarity stays empty, but the values per
+# solvent are derived. Expected after processing: PbI2 mass 0.922 g (from the molar
+# mass), DMF mass 1.888 g, solution mass 2.81 g, PbI2 molality 1.059 mol/kg and
+# amount per solvent volume 1.0 mol/L, PbI2 mass fraction 32.8 %.
+# Units as stored: volume in L, density in g/mL, amount of substance in mol.
+data:
+  m_def: nomad_material_processing.solution.general.Solution
+  name: Lead iodide in DMF by amount
+  components:
+  - m_def: nomad_material_processing.solution.general.SolutionComponent
+    name: DMF
+    substance_name: N,N-Dimethylformamide
+    component_role: Solvent
+    volume: 0.002
+    density: 0.944
+  - m_def: nomad_material_processing.solution.general.SolutionComponent
+    name: Lead iodide
+    substance_name: Lead Iodide
+    component_role: Solute
+    amount_of_substance: 0.002

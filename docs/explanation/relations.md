@@ -50,15 +50,16 @@ Rules:
 - **Missing inputs need no checks.** If an input is `None`, Python raises a
   `TypeError` (`None * ...`) or a `ZeroDivisionError`; both mean "not computable yet",
   and the relation is tried again in the next pass.
-- **Inputs that allow no value** raise `NotComputable`, e.g. a fraction of 1 or more
-  where the part of a total is computed.
+- **A relation that does not apply** raises `NotApplicable`: to a section, e.g.
+  molality to a solvent, or to its inputs, e.g. a fraction of 1 or more where the part
+  of a total is computed.
 - **Sections that may be missing** are checked first, and the relation raises
-  `NotComputable` without them. `None.measured_volume` would raise an
+  `NotApplicable` without them. `None.measured_volume` would raise an
   `AttributeError`, which is not caught, because a misspelt name raises it too:
 
   ```py
   if not self.is_in_solution():
-      raise NotComputable
+      raise NotApplicable
   ```
 - **Values of other sections are inputs only.** A relation may read values of other
   sections, e.g. `self.system.density` or `self.solution()`, but it is
@@ -79,7 +80,7 @@ Rules:
 - **Fractions of a total** are written as they read, value / Σ values. Their
   inverse needs `inverse_of_fraction(fraction, others)` from `solution.utils`, because
   the total contains the value that is looked for; `rest_of_one(fractions)` gives 1
-  minus the other fractions. Both raise `NotComputable` where no value exists, e.g.
+  minus the other fractions. Both raise `NotApplicable` where no value exists, e.g.
   for other fractions above 1:
 
   ```py
@@ -219,7 +220,7 @@ disagreements once per section. Each section brings the relations of its own cla
 A section that plays a different role, and so needs other relations, is a different
 class; the class says which relations apply, so no caller has to choose them. A
 relation that reads its context, e.g. the solution a component is in, raises
-`NotComputable` where that context is missing, so the same class also works on its
+`NotApplicable` where that context is missing, so the same class also works on its
 own.
 
 ## Groups

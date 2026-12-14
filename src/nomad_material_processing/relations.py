@@ -42,13 +42,13 @@ can solve for; only these does `derive_values` fill in:
 An input that is `None` makes a relation not computable: Python raises a `TypeError`
 for `None * ...`, which `derive_values` catches, so relations need no checks for
 missing values. A relation that reads another section that may be missing, e.g. the
-solution a component is in, raises `NotComputable` without it: `None.attribute`
+solution a component is in, raises `NotApplicable` without it: `None.attribute`
 would raise an `AttributeError`, which is not caught, because a misspelt name raises
 it too.
 
 The file reads from top to bottom:
 
-1. Writing relations: `relation`, `NotComputable`.
+1. Writing relations: `relation`, `NotApplicable`.
 2. Inspecting sections: `populated`, `derivable_quantities`.
 3. Applying relations: `derive_values`, then its steps in the order they run.
 4. Helpers used by the steps.
@@ -68,7 +68,7 @@ __all__ = [
     'DEFAULT_ATOL',
     'DEFAULT_RTOL',
     'LOG_EVENTS',
-    'NotComputable',
+    'NotApplicable',
     'derive_values',
     'populated',
     'derivable_quantities',
@@ -114,8 +114,12 @@ def relation(
     return mark(method) if method is not None else mark
 
 
-class NotComputable(Exception):
-    """Raised by a relation whose inputs allow no value, e.g. a fraction above 1."""
+class NotApplicable(Exception):
+    """
+    Raised by a relation that gives no value for a section: it does not apply to it,
+    e.g. molality to a solvent, its context is missing, e.g. the solution of a
+    component, or its inputs allow no value, e.g. a fraction above 1.
+    """
 
 
 # 2. Inspecting sections
@@ -362,7 +366,7 @@ def _try_derivation_of_value_from_relation(section, relation, solve_for):
     definition = section.m_def.all_quantities[solve_for]
     try:
         value = relation(section, _SolveFor(definition))
-    except (TypeError, ZeroDivisionError, NotComputable):
+    except (TypeError, ZeroDivisionError, NotApplicable):
         return None
     if value is None:
         # Every quantity asked for has its `case`, so a missing `return` is a bug.

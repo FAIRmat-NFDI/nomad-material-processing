@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING
 
 import yaml
 
-from nomad_material_processing.relations import NotComputable
+from nomad_material_processing.relations import NotApplicable
 from nomad_material_processing.utils import total
 
 if TYPE_CHECKING:
@@ -35,7 +35,7 @@ def inverse_of_fraction(fraction: float, others):
     it is written with the others: value = fraction / (1 - fraction) · Σ others.
     """
     if fraction is not None and not 0 <= fraction < 1:
-        raise NotComputable
+        raise NotApplicable
     return fraction / (1 - fraction) * total(others)
 
 
@@ -44,7 +44,7 @@ def rest_of_one(fractions) -> float:
     # Starting from 0, so that without other fractions the rest is 1.
     rest = 1 - total([0.0, *fractions])
     if rest < 0:
-        raise NotComputable
+        raise NotApplicable
     return rest
 
 
