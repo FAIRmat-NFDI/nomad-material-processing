@@ -265,8 +265,8 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
         The role of the component added to the solution.
         | role | description |
         | ------------- | ----------- |
-        | Solvent       | The substance of a solution treated differently from the others, the solutes (the liquid in which the other components are dissolved, e.g. water or DMF). |
-        | Solute        | The minor component of a solution, regarded as dissolved by the solvent (a substance which is dissolved in the solvent, e.g. sodium chloride). |
+        | Solvent       | The liquid that dissolves the other components, e.g. water or DMF. A solution can have several solvents. `molality` and `amount_per_solvent_volume` refer to the mass and volume of all solvents. |
+        | Solute        | A substance dissolved in the solvents, e.g. a salt or a precursor. |
         """,  # noqa: E501
         a_eln=ELNAnnotation(
             component='EnumEditQuantity',
@@ -660,20 +660,25 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
 
 class Solution(CompositeSystem, EntryData):
     """
-    A liquid solution. Its mass, density and `measured_volume` describe it after
-    mixing; `calculated_volume` is the sum of the component volumes before mixing.
-    Entered values are never changed; a missing value is derived only if it follows
-    exactly from the entered ones. A solution is described on three levels:
+    A liquid solution. A solution is described on three levels:
 
     1. Components (`components`): what was added, as entered. A component is not
        necessarily one substance: a `SolutionComponentReference` is a portion of
        another solution and brings all of its solvents and solutes.
-    2. Contributions (`contributions()`): one per substance that a component brings.
-       Concentrations, fractions and sums are taken over contributions, so that a
-       stock solution counts with its water and its salt.
+    2. Contributions (`contributions()`): one `SolutionComponent` per substance that
+       a component brings. A pure component is its own contribution; a portion of a
+       stock solution brings one contribution per solvent and solute in it, with its
+       mass, volume and amount scaled to the part used. Contributions are not yet merged.
+       However, the values in the solution (concentrations, fractions) of each contribution
+       refer to the whole new solution (its volume, the sums over all
+       contributions).
     3. Substances (`solvents`, `solutes`): the contributions merged per PubChem
-       compound and role, e.g. water added directly and water from a stock solution
-       become one entry with the summed values.
+       compound and role, with the summed values: the total of each substance in
+       the solution.
+
+    For example, 1 L of solution from 0.1 mol NaCl, water and 0.5 L of a 1 M NaCl
+    stock has two NaCl contributions, with molarity 0.1 M (the NaCl component) and
+    0.5 M (from the stock), and one NaCl solute with 0.6 M.
     """
 
     # TODO make the solvents, solutes, and elemental_composition subsection noneditable.
@@ -781,13 +786,11 @@ class Solution(CompositeSystem, EntryData):
         link='https://doi.org/10.1351/goldbook.S05746',
         section_def=SolutionComponent,
         description="""
-        IUPAC: in a solution, "one (or more) substance, which is called the solvent,
-        is treated differently from the other substances, which are called solutes".
-        In the laboratory: the liquid in which the other components are dissolved and
-        which makes up most of the solution, e.g. water or DMF. Derived: one entry per
-        substance with the role solvent, merged from all components that bring it,
-        e.g. water added directly and water from a stock solution, with the summed
-        values.
+        The liquids that dissolve the other components, e.g. water or DMF. Their total
+        mass and volume are the reference for `molality` and
+        `amount_per_solvent_volume` of the solutes. Derived: one entry per substance
+        with the role solvent, merged from all components that bring it, e.g. water
+        added directly and water from a stock solution, with the summed values.
         """,
         repeats=True,
     )
@@ -795,9 +798,7 @@ class Solution(CompositeSystem, EntryData):
         link='https://doi.org/10.1351/goldbook.S05744',
         section_def=SolutionComponent,
         description="""
-        IUPAC: "The minor component of a solution which is regarded as having been
-        dissolved by the solvent." In the laboratory: what is weighed or pipetted into
-        the solvent and dissolves in it, usually a small amount, e.g. a salt. Derived:
+        The substances dissolved in the solvents, e.g. a salt or a precursor. Derived:
         one entry per substance with the role solute, merged from all components that
         bring it, with the summed values.
         """,
