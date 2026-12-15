@@ -117,10 +117,6 @@ def test_derived_quantities_of_two_components(mock_pubchem, entered, expected):
         populated(result.components[0]) & QUANTITIES,
         populated(result.components[1]) & QUANTITIES,
     ) == expected
-    assert (
-        populated(result.solvents[0]) & QUANTITIES,
-        populated(result.solutes[0]) & QUANTITIES,
-    ) == expected
     assert result.mass is not None
 
 
@@ -197,9 +193,8 @@ def test_molar_mass_sources(
             },
             'do not agree',
         ),
-        ({'mass': X['mass']}, 'enter its molar mass'),
     ],
-    ids=['m ≠ ρ · V', 'n ≠ m / M', 'no molar mass'],
+    ids=['m ≠ ρ · V', 'n ≠ m / M'],
 )
 def test_warnings(entered, expected_message):
     result, logs = normalized_with_logs(SolutionComponent(name='X', **entered))
@@ -290,10 +285,12 @@ def test_salt_taken_over_from_a_stock_solution(
         )
     )
 
+    portion = result.components[0]
     if expected_salt is None:
-        assert result.solutes == []
+        assert portion.substances == []
     else:
-        assert result.solutes[0].mass.to('g').magnitude == pytest.approx(
+        _, salt = portion.substances
+        assert salt.mass.to('g').magnitude == pytest.approx(
             expected_salt.to('g').magnitude
         )
 
@@ -393,14 +390,6 @@ def test_disagreeing_values_of_a_solution_are_kept_with_a_warning(mock_pubchem):
     assert [warning for warning in warnings if 'do not agree' in warning] != []
 
 
-def test_component_without_mass_is_reported_once(mock_pubchem):
-    _, logs = normalized_with_logs(lead_iodide_in_dmf(lead_iodide={}))
-
-    warnings = [entry['event'] for entry in logs if entry['log_level'] == 'warning']
-    assert len(warnings) == 1
-    assert 'is not derived' in warnings[0]
-
-
 @pytest.mark.parametrize(
     'entered, expected',
     [
@@ -429,7 +418,7 @@ def test_concentrations_of_a_solute(mock_pubchem, entered, expected):
     # 1 mmol of lead iodide; 1.075 mL of solution; 0.944 g and 1 mL of DMF.
     result, _ = normalized_with_logs(lead_iodide_in_dmf(**entered))
 
-    lead_iodide = result.solutes[0]
+    _, lead_iodide = result.components
     for name, value in expected.items():
         if value is None:
             assert getattr(lead_iodide, name) is None, name
@@ -454,8 +443,9 @@ def test_concentration_after_dilution(mock_pubchem):
         )
     )
 
+    _, salt = result.components[0].substances
     expected = 2 * ureg('g') / (58.44 * ureg('g/mol')) / (200 * ureg('mL'))
-    assert result.solutes[0].molarity.to('mol/L').magnitude == pytest.approx(
+    assert salt.molarity.to('mol/L').magnitude == pytest.approx(
         expected.to('mol/L').magnitude, rel=1e-3
     )
 
@@ -465,7 +455,7 @@ def test_fractions_of_the_substances(mock_pubchem):
     # iodide was weighed, so there is no volume and no volume fraction.
     result, _ = normalized_with_logs(lead_iodide_in_dmf())
 
-    dmf, lead_iodide = result.solvents[0], result.solutes[0]
+    dmf, lead_iodide = result.components
     assert lead_iodide.mole_fraction == pytest.approx(0.0719, rel=1e-3)
     assert dmf.mole_fraction == pytest.approx(0.9281, rel=1e-3)
     assert lead_iodide.mass_fraction == pytest.approx(0.328, rel=1e-3)
@@ -489,7 +479,7 @@ def test_entered_mole_fractions_add_up_to_1(
         lead_iodide_in_dmf(lead_iodide={'mole_fraction': lead_iodide_mole_fraction})
     )
 
-    dmf = result.solvents[0]
+    dmf, _ = result.components
     if expected_dmf_mole_fraction is None:
         assert dmf.mole_fraction is None
     else:
@@ -508,7 +498,7 @@ def test_values_in_the_solution_are_shown_on_the_components(mock_pubchem):
     assert dmf.mole_fraction == pytest.approx(0.9281, rel=1e-3)
 
 
-def test_a_component_shows_its_contribution_to_a_substance_from_two_sources(
+def test_each_source_of_a_substance_shows_its_own_contribution(
     mock_pubchem,
 ):
     # 100 g of water added directly, and 100 g with a fifth of the salt water.
@@ -525,10 +515,13 @@ def test_a_component_shows_its_contribution_to_a_substance_from_two_sources(
         )
     )
 
-    water_added, water_in_solution = result.components[1], result.solvents[0]
-    assert water_in_solution.molarity.to('mol/L').magnitude == pytest.approx(
-        2 * water_added.molarity.to('mol/L').magnitude, rel=1e-3
-    )
+    water_from_stock, _ = result.components[0].substances
+    water_added = result.components[1]
+    expected = 100 * ureg('g') / (18.015 * ureg('g/mol')) / (200 * ureg('mL'))
+    for water in (water_from_stock, water_added):
+        assert water.molarity.to('mol/L').magnitude == pytest.approx(
+            expected.to('mol/L').magnitude, rel=1e-3
+        )
 
 
 def test_measured_concentration_serves_as_molarity(mock_pubchem):
@@ -544,7 +537,8 @@ def test_measured_concentration_serves_as_molarity(mock_pubchem):
         )
     )
 
-    assert result.solutes[0].amount_of_substance.to('mmol').magnitude == (
+    _, lead_iodide = result.components
+    assert lead_iodide.amount_of_substance.to('mmol').magnitude == (
         pytest.approx(1.0, rel=1e-3)
     )
 

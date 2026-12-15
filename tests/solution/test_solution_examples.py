@@ -103,12 +103,11 @@ def test_diluted_stock_brings_its_share_of_water_and_salt(mock_pubchem):
     assert magnitude(water_share.mass, 'g') == pytest.approx(100)
     assert magnitude(salt_share.mass, 'g') == pytest.approx(2)
     assert salt_share.mass_fraction == pytest.approx(2 / 202)
-    # The water of the portion and the water added become one solvent.
-    (water,) = dilution.solvents
-    (salt,) = dilution.solutes
-    assert magnitude(water.mass, 'g') == pytest.approx(200)
-    assert water.mass_fraction == pytest.approx(200 / 202)
-    assert magnitude(salt.molarity, 'mol/L') == pytest.approx(2 / 58.44 / 0.2)
+    # The water of the portion and the water added each count for themselves.
+    water_added = by_name(dilution.components, 'Water')
+    assert water_share.mass_fraction == pytest.approx(100 / 202)
+    assert water_added.mass_fraction == pytest.approx(100 / 202)
+    assert magnitude(salt_share.molarity, 'mol/L') == pytest.approx(2 / 58.44 / 0.2)
     assert magnitude(dilution.calculated_volume, 'mL') == pytest.approx(200)
 
 

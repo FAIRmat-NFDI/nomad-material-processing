@@ -83,13 +83,12 @@ Rules:
   value exists, e.g. for a fraction of 1 or more:
 
   ```py
-  case SolutionComponent.mass_fraction:
-      return self.mass / total(c.mass for c in self.solution().contributions())
-  case SolutionComponent.mass:
-      return inverse_of_fraction(
-          self.mass_fraction,
-          [c.mass for c in self.solution().contributions_except(self)],
-      )
+  others = [c for c in self.solution().contributions() if c is not self]
+  match solve_for:
+      case SolutionComponent.mass_fraction:
+          return self.mass / total(c.mass for c in self.solution().contributions())
+      case SolutionComponent.mass:
+          return inverse_of_fraction(self.mass_fraction, [c.mass for c in others])
   ```
 
 - **Unitless results need no conversion.** A ratio such as mass / mass may keep

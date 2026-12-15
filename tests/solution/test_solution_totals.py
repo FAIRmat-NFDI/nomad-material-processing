@@ -69,3 +69,25 @@ def test_amount_from_the_concentration_per_solvent_volume(mock_pubchem):
 
     *_, lead_iodide = solution.components
     assert lead_iodide.amount_of_substance.to('mmol').magnitude == pytest.approx(1.2)
+
+
+def test_solvent_volumes_from_one_volume_and_the_ratio(mock_pubchem):
+    # 0.8 mL of DMF in DMF:DMSO 4:1; neither the total nor the DMSO was measured.
+    solution = normalized(
+        Solution(
+            components=[
+                SolutionComponent(
+                    substance_name='N,N-Dimethylformamide',
+                    volume=0.8 * ureg('mL'),
+                    solvent_volume_fraction=0.8,
+                ),
+                SolutionComponent(
+                    substance_name='Dimethyl Sulfoxide', solvent_volume_fraction=0.2
+                ),
+            ],
+        )
+    )
+
+    _, dmso = solution.components
+    assert solution.solvent_volume.to('mL').magnitude == pytest.approx(1.0)
+    assert dmso.volume.to('mL').magnitude == pytest.approx(0.2)

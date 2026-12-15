@@ -139,8 +139,8 @@ by searching for: `"nomad_material_processing.solution.general"`
 
 `nomad_material_processing.solution.general.Solution` describes liquid solutions by extending the
 [`CompositeSystem`](https://nomad-lab.eu/prod/v1/docs/howto/customization/base_sections.html#system) with quantities: _pH_, _mass_,
-_calculated_volume_, _solvent_volume_, _measured_volume_, _density_, and sub-sections:
-_solvents_, _solutes_, and _solution_storage_.
+_calculated_volume_, _solvent_volume_, _measured_volume_, _density_, and the
+sub-section _solution_storage_.
 
 ```py
 class Solution(CompositeSystem, EntryData):
@@ -156,8 +156,6 @@ class Solution(CompositeSystem, EntryData):
             SolutionComponentReference,
         )
     ]
-    solutes: list[SolutionComponent]
-    solvents: list[SolutionComponent]
     solution_storage: SolutionStorage
 ```
 
@@ -165,8 +163,7 @@ class Solution(CompositeSystem, EntryData):
 
 Whatever you enter is kept as entered. A missing value is derived only if it follows
 exactly from the entered ones, through the relations listed below (numbered as in the
-code, per section; see [Relations](relations.md) for how they work); otherwise it stays empty, and a warning says what is
-missing. Entered values are measured, so they count as agreeing with each other if
+code, per section; see [Relations](relations.md) for how they work); otherwise it stays empty. Entered values are measured, so they count as agreeing with each other if
 they differ by at most 1 %, for example a weighed mass and the density times a
 pipetted volume. If they differ by more, all of them are kept, nothing is derived from
 them, and a warning gives the relative difference.
@@ -193,6 +190,7 @@ removed with an info message and derived again where the components allow it.
 | r2 | _mass_ = _density_ · _measured_volume_ |
 | r3 | _calculated_volume_ = Σ _volume_ of all components |
 | r4 | _solvent_volume_ = Σ _volume_ of the solvent contributions |
+| r5 | _solvent_volume_ = _volume_ / _solvent_volume_fraction_ of a solvent |
 
 !!! info
     NOMAD tells entered from derived values by what is stored in the raw file. The
@@ -247,6 +245,10 @@ times the Avogadro constant). r2 accepts differences up to 3 %: version 1.0.7 an
 earlier converted with the exact mass, which differs from the molar mass by up to
 about 2 %, so their saved masses and amounts still agree.
 
+If PubChem does not find a substance, enter its molar mass: without it, mass and
+amount of substance are not converted into each other. Without a formula, it adds
+no elements to the elemental composition.
+
 The values in the final solution are the component's **contribution** to the
 solution: its own amount, mass or volume divided by the volume of the solution or the
 sums over all contributions. They equal the values of its substance if no other
@@ -263,9 +265,8 @@ together with its own relations, because they read each other:
 | r8 | _mass_fraction_ = _mass_ / Σ _mass_ of all contributions |
 | r9 | _volume_fraction_ = _volume_ / Σ _volume_ of all contributions (before mixing) |
 | r10 | _mass_ = _mass_fraction_ · _mass_ of the solution |
-| r11 | _solvent_volume_fraction_ = _volume_ / Σ _volume_ of the solvent contributions; solvents only |
-| r12 | _volume_ = _solvent_volume_fraction_ · _solvent_volume_ of the solution; solvents only |
-| r13 | _solute_mole_fraction_ = _amount_of_substance_ / Σ _amount_of_substance_ of the solute contributions; solutes only |
+| r11 | _solvent_volume_fraction_ = _volume_ / _solvent_volume_ of the solution; solvents only |
+| r12 | _solute_mole_fraction_ = _amount_of_substance_ / Σ _amount_of_substance_ of the solute contributions; solutes only |
 
 They work in both directions: an entered concentration gives the amount and, with the
 molar mass, the mass of the component, for example 1 mol/L per solvent volume of
@@ -322,12 +323,12 @@ solution in its own vessel, nothing is lost: enter a _fraction_used_ of 1.
 
 ##### Solvents and solutes
 
-`Solution.solvents` and `Solution.solutes` list the resulting substances, by
-_component_role_: one entry per PubChem compound, with the sums of the contributions
-of every component that brings it. For water added directly and with a stock
-solution, the water in _solvents_ has the sum of both masses and concentrations, while
-each component shows only its own share. If the part used of any referenced solution
-is not known, the lists stay empty.
+The solvents and solutes of a solution are its components with the role solvent or
+solute, and the substances that portions of other solutions bring. They are not
+merged: water added directly and water from a stock solution are two entries, each
+with its own share of the mass and the concentrations. The sub-sections
+`Solution.solvents` and `Solution.solutes`, which listed the merged substances in
+earlier versions, are deprecated and left empty.
 
 The _solution_storage_ uses `SolutionStorage` section to describe storage conditions
 , i.e., temperature and atmosphere, along with preparation and expiry dates.
