@@ -1,0 +1,20 @@
+# A solution entered by its total mass and the mass fractions of its components:
+# 10 g of a 2 wt% NaCl solution. Enter the fraction of every component: a missing one
+# is not taken as the rest of 1. Expected after processing: NaCl 0.2 g (3.42 mmol)
+# and water 9.8 g.
+# Units as stored: mass in kg, fractions as plain numbers.
+data:
+  m_def: nomad_material_processing.solution.general.Solution
+  name: 2 wt% salt water
+  mass: 0.01
+  components:
+  - m_def: nomad_material_processing.solution.general.SolutionComponent
+    name: Water
+    substance_name: Water
+    component_role: Solvent
+    mass_fraction: 0.98
+  - m_def: nomad_material_processing.solution.general.SolutionComponent
+    name: Sodium chloride
+    substance_name: Sodium Chloride
+    component_role: Solute
+    mass_fraction: 0.02

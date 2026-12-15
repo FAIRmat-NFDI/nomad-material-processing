@@ -36,6 +36,23 @@ PUBCHEM_RECORDS = [
         molecular_mass=73.052763847,
         molar_mass=73.09,
     ),
+    dict(
+        pub_chem_cid=679,
+        name='Dimethyl Sulfoxide',
+        iupac_name='methylsulfinylmethane',
+        molecular_formula='C2H6OS',
+        molecular_mass=78.01393598,
+        molar_mass=78.14,
+    ),
+    # Not a PubChem record: methylammonium iodide (CH3NH3I) with its formula and
+    # masses, for perovskite precursor solutions.
+    dict(
+        pub_chem_cid=None,
+        name='Methylammonium Iodide',
+        molecular_formula='CH6IN',
+        molecular_mass=158.95449,
+        molar_mass=158.97,
+    ),
     # Not a PubChem record: a substance known only by its exact mass, as in archives
     # or manual entries without a molecular weight.
     dict(

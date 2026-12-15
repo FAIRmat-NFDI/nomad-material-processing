@@ -39,15 +39,6 @@ def inverse_of_fraction(fraction: float, others):
     return fraction / (1 - fraction) * total(others)
 
 
-def rest_of_one(fractions) -> float:
-    """1 - Σ fractions: what is left of the whole for one more fraction."""
-    # Starting from 0, so that without other fractions the rest is 1.
-    rest = 1 - total([0.0, *fractions])
-    if rest < 0:
-        raise NotApplicable
-    return rest
-
-
 def get_reference(upload_id, entry_id):
     return f'../uploads/{upload_id}/archive/{entry_id}'
 

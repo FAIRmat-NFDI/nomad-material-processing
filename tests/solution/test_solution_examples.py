@@ -110,3 +110,28 @@ def test_diluted_stock_brings_its_share_of_water_and_salt(mock_pubchem):
     assert water.mass_fraction == pytest.approx(200 / 202)
     assert magnitude(salt.molarity, 'mol/L') == pytest.approx(2 / 58.44 / 0.2)
     assert magnitude(dilution.calculated_volume, 'mL') == pytest.approx(200)
+
+
+def test_perovskite_precursor_entered_as_in_a_recipe(mock_pubchem):
+    solution = processed('perovskite_precursor.archive.yaml')
+
+    dmf, dmso, lead_iodide, mai = solution.components
+    # 1 mL DMF:DMSO 4:1.
+    assert magnitude(dmf.volume, 'mL') == pytest.approx(0.8)
+    assert magnitude(dmso.volume, 'mL') == pytest.approx(0.2)
+    # 1.2 mol/L per solvent volume, PbI2:MAI 1:1.
+    assert magnitude(lead_iodide.amount_of_substance, 'mmol') == pytest.approx(1.2)
+    assert magnitude(mai.amount_of_substance, 'mmol') == pytest.approx(1.2)
+    assert magnitude(mai.mass, 'mg') == pytest.approx(1.2 * 158.97)
+
+
+def test_salt_water_entered_by_mass_fractions_of_a_total(mock_pubchem):
+    solution = processed('salt_water_by_mass_fraction.archive.yaml')
+
+    water, salt = solution.components
+    # 10 g of a 2 wt% solution.
+    assert magnitude(salt.mass, 'g') == pytest.approx(0.2)
+    assert magnitude(water.mass, 'g') == pytest.approx(9.8)
+    assert magnitude(salt.amount_of_substance, 'mmol') == pytest.approx(
+        0.2 / 58.44 * 1000
+    )

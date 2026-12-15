@@ -1,0 +1,34 @@
+# A perovskite precursor solution as written in a recipe: "PbI2:MAI 1:1, 1.2 M in
+# 1 mL DMF:DMSO 4:1 (v/v)". Entered: the total solvent volume, the solvent volume
+# fractions of DMF and DMSO, the PbI2 amount per solvent volume, and the fractions
+# of PbI2 and MAI among the solutes. Expected after processing: DMF 0.8 mL
+# and DMSO 0.2 mL; PbI2 1.2 mmol (553 mg) and MAI 1.2 mmol (191 mg).
+# Units as stored: volume in L, density in g/mL, amount per solvent volume in mol/L.
+data:
+  m_def: nomad_material_processing.solution.general.Solution
+  name: PbI2 and MAI in DMF:DMSO 4:1
+  solvent_volume: 0.001
+  components:
+  - m_def: nomad_material_processing.solution.general.SolutionComponent
+    name: DMF
+    substance_name: N,N-Dimethylformamide
+    component_role: Solvent
+    density: 0.944
+    solvent_volume_fraction: 0.8
+  - m_def: nomad_material_processing.solution.general.SolutionComponent
+    name: DMSO
+    substance_name: Dimethyl Sulfoxide
+    component_role: Solvent
+    density: 1.1
+    solvent_volume_fraction: 0.2
+  - m_def: nomad_material_processing.solution.general.SolutionComponent
+    name: Lead iodide
+    substance_name: Lead Iodide
+    component_role: Solute
+    amount_per_solvent_volume: 1.2
+    solute_mole_fraction: 0.5
+  - m_def: nomad_material_processing.solution.general.SolutionComponent
+    name: Methylammonium iodide
+    substance_name: Methylammonium Iodide
+    component_role: Solute
+    solute_mole_fraction: 0.5

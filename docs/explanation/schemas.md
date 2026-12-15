@@ -139,7 +139,7 @@ by searching for: `"nomad_material_processing.solution.general"`
 
 `nomad_material_processing.solution.general.Solution` describes liquid solutions by extending the
 [`CompositeSystem`](https://nomad-lab.eu/prod/v1/docs/howto/customization/base_sections.html#system) with quantities: _pH_, _mass_,
-_calculated_volume_, _measured_volume_, _density_, and sub-sections:
+_calculated_volume_, _solvent_volume_, _measured_volume_, _density_, and sub-sections:
 _solvents_, _solutes_, and _solution_storage_.
 
 ```py
@@ -147,6 +147,7 @@ class Solution(CompositeSystem, EntryData):
     ph_value: float
     mass: float
     calculated_volume: float
+    solvent_volume: float
     measured_volume: float  # alias: volume
     density: float
     components: list[
@@ -190,6 +191,8 @@ removed with an info message and derived again where the components allow it.
 | --- | --- |
 | r1 | _mass_ = Σ _mass_ of all components |
 | r2 | _mass_ = _density_ · _measured_volume_ |
+| r3 | _calculated_volume_ = Σ _volume_ of all components |
+| r4 | _solvent_volume_ = Σ _volume_ of the solvent contributions |
 
 !!! info
     NOMAD tells entered from derived values by what is stored in the raw file. The
@@ -226,6 +229,8 @@ class SolutionComponent(PureSubstanceComponent):
     mole_fraction: float
     mass_fraction: float
     volume_fraction: float
+    solvent_volume_fraction: float  # solvents only
+    solute_mole_fraction: float  # solutes only
     molar_concentration: MolarConcentration  # deprecated
 ```
 
@@ -253,19 +258,33 @@ together with its own relations, because they read each other:
 | r3 | _molarity_ = _amount_of_substance_ / _measured_volume_ of the solution |
 | r4 | _mass_concentration_ = _mass_ / _measured_volume_ of the solution |
 | r5 | _molality_ = _amount_of_substance_ / Σ _mass_ of the solvent contributions; solutes only |
-| r6 | _amount_per_solvent_volume_ = _amount_of_substance_ / Σ _volume_ of the solvent contributions; solutes only |
+| r6 | _amount_per_solvent_volume_ = _amount_of_substance_ / _solvent_volume_ of the solution; solutes only |
 | r7 | _mole_fraction_ = _amount_of_substance_ / Σ _amount_of_substance_ of all contributions |
 | r8 | _mass_fraction_ = _mass_ / Σ _mass_ of all contributions |
 | r9 | _volume_fraction_ = _volume_ / Σ _volume_ of all contributions (before mixing) |
-| r10 | _mole_fraction_ = 1 − Σ _mole_fraction_ of the others |
-| r11 | _mass_fraction_ = 1 − Σ _mass_fraction_ of the others |
-| r12 | _volume_fraction_ = 1 − Σ _volume_fraction_ of the others |
+| r10 | _mass_ = _mass_fraction_ · _mass_ of the solution |
+| r11 | _solvent_volume_fraction_ = _volume_ / Σ _volume_ of the solvent contributions; solvents only |
+| r12 | _volume_ = _solvent_volume_fraction_ · _solvent_volume_ of the solution; solvents only |
+| r13 | _solute_mole_fraction_ = _amount_of_substance_ / Σ _amount_of_substance_ of the solute contributions; solutes only |
 
 They work in both directions: an entered concentration gives the amount and, with the
 molar mass, the mass of the component, for example 1 mol/L per solvent volume of
-lead iodide in 1 mL of DMF gives 1 mmol and 461 mg. If exactly one fraction of a kind
-is missing, it is 1 minus the others (r10 to r12). Fractions agree with these
-relations if they add up to 1 within 0.01, also for a small fraction.
+lead iodide in 1 mL of DMF gives 1 mmol and 461 mg. An entered fraction gives the
+amount, mass or volume of its component when those of all other components are
+known, and a mass fraction also with the mass of the solution, e.g. 0.2 g of NaCl in
+10 g of a 2 wt% solution (r10). A missing fraction is not taken as the rest of 1:
+the schema describes a solution, whose fractions are entered or follow from its
+amounts, masses or volumes, so enter the fraction of every component. Entered
+fractions that do not add up to 1 are reported as soon as the amounts, masses or
+volumes, or a total, are known.
+
+The fractions among one role describe a recipe as it is usually written: the
+_solvent_volume_fraction_ of each solvent is the solvent ratio by volume, e.g. 0.8 and
+0.2 for DMF:DMSO 4:1, and the _solute_mole_fraction_ of each solute is the molar ratio
+of the solutes, e.g. 0.5 each for PbI2:MAI 1:1. With the _solvent_volume_ of the
+solution they give the volume of each solvent: "1 mL of DMF:DMSO 4:1" is entered as
+_solvent_volume_ = 1 mL and _solvent_volume_fraction_ = 0.8 for DMF and 0.2 for DMSO,
+and DMF gets 0.8 mL, DMSO 0.2 mL.
 
 The sub-section _molar_concentration_ is deprecated and kept for existing entries;
 enter _molarity_ instead. Its _measured_concentration_ can no longer be entered; a

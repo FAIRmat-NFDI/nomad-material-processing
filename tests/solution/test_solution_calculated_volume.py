@@ -35,10 +35,12 @@ def test_a_volume_derived_from_mass_and_density_counts_in_calculated_volume(
     assert solution.calculated_volume.to('mL').magnitude == pytest.approx(510)
 
 
-def test_calculated_volume_follows_a_changed_component_volume(mock_pubchem):
-    solution = normalized(water_and_ethanol())
-
+def test_a_saved_calculated_volume_follows_a_changed_component_volume(mock_pubchem):
+    # Saved with 500 mL of water, which was then changed to 250 mL.
+    solution = water_and_ethanol()
+    solution.calculated_volume = 510 * ureg('mL')
     solution.components[0].volume = 250 * ureg('mL')
+
     solution = normalized(solution)
 
     assert solution.calculated_volume.to('mL').magnitude == pytest.approx(260)

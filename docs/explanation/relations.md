@@ -79,9 +79,8 @@ Rules:
 
 - **Fractions of a total** are written as they read, value / Σ values. Their
   inverse needs `inverse_of_fraction(fraction, others)` from `solution.utils`, because
-  the total contains the value that is looked for; `rest_of_one(fractions)` gives 1
-  minus the other fractions. Both raise `NotApplicable` where no value exists, e.g.
-  for other fractions above 1:
+  the total contains the value that is looked for. It raises `NotApplicable` where no
+  value exists, e.g. for a fraction of 1 or more:
 
   ```py
   case SolutionComponent.mass_fraction:
