@@ -54,8 +54,11 @@ Safety in production:
 - Names for `getattr` and `setattr` come from the `case` labels, checked against
   the section; user data only supplies values.
 - Every loop is bounded (one pass per derivation option at most) and nothing is
-  called recursively. The number of relation calls grows with the square of the
-  number of options, e.g. of the components of a solution.
+  called recursively. Filling one value per pass, the number of relation calls
+  grows with the square of the number of options, e.g. of the components of a
+  solution; above `MULTI_FILL_ABOVE_OPTIONS` options, `derive_values` fills every
+  computable value per pass, which needs fewer passes, but as many in the worst
+  case.
 
 The file reads from top to bottom:
 
@@ -81,6 +84,7 @@ __all__ = [
     'DEFAULT_ATOL',
     'DEFAULT_RTOL',
     'LOG_EVENTS',
+    'MULTI_FILL_ABOVE_OPTIONS',
     'NotApplicable',
     'derive_values',
     'populated',
@@ -206,7 +210,18 @@ LOG_EVENTS = {
     'not_derived': 'info',
     # An entered value is NaN or infinite: nothing is derived from it.
     'not_finite': 'warning',
+    # More derivation options than `MULTI_FILL_ABOVE_OPTIONS`: values were multi-filled.
+    'multi_fill': 'info',
 }
+
+# Above this number of derivation options (a relation and one quantity of its `case`
+# labels; 25 per solution component), `derive_values` fills every computable value
+# per pass instead of one: one pass per step of the longest chain of derivations
+# instead of one per filled value (80 components: 1 s instead of 28 s; the same in
+# the worst case). It differs only if a narrow relation becomes computable during a
+# pass: a wider one later in the pass may fill its quantity first, and the check may
+# then report a disagreement. 0: always, `math.inf`: never.
+MULTI_FILL_ABOVE_OPTIONS = 500
 
 
 def derive_values(
@@ -214,7 +229,7 @@ def derive_values(
     entered,
     logger: 'BoundLogger' = None,
     group: str | None = None,
-    log_events=('disagreement', 'not_finite'),
+    log_events=('disagreement', 'not_finite', 'multi_fill'),
 ) -> None:
     """
     Applies the relations (of `group`, if given) of one section and its set of
@@ -222,16 +237,23 @@ def derive_values(
     components of a solution, whose mole fractions read each other's amounts:
 
     1. Sets every empty quantity that a relation can compute, until none can be set,
-       one at a time and always with the relation of smallest `rtol` that can. A
-       quantity that has a value is never changed.
+       relations of smaller `rtol` first. A quantity that has a value is never
+       changed.
+       - Single fill (up to `MULTI_FILL_ABOVE_OPTIONS` options): one quantity per
+         pass, always with the relation of smallest `rtol` that can compute one.
+       - Multi-fill (above): every quantity that can be computed per pass, in order
+         of `rtol`, so one pass per step of the longest chain of derivations. A
+         narrow relation whose inputs are filled during a pass may then find its
+         quantity filled by a wider one, which can report a disagreement that a
+         single fill would not.
     2. Checks each relation whose quantities all have a value: it holds if the
        difference is within its `atol` or the relative difference within its `rtol`.
        If one does not hold, every quantity of the section's relations that is not
        in its entered set is unset.
 
     The events named in `log_events` are logged if a `logger` is given; see
-    `LOG_EVENTS`. By default only disagreements and non-finite values: they are why
-    derived values stay empty. A disagreement is
+    `LOG_EVENTS`. By default disagreements and non-finite values, which are why
+    derived values stay empty, and the use of multi-fill. A disagreement is
     reported in one message per section, naming the equations that do not hold and
     the values other relations derived for them.
     """
@@ -260,12 +282,19 @@ def derive_values(
     # off by more than a narrow one allows, which would then report a disagreement.
     # The sort is stable, so relations with the same `rtol` keep their order.
     derivation_options.sort(key=lambda option: option[1].rtol)
-    # Each pass fills one quantity and starts again from the top, so that the
-    # narrowest relation that can fill anything always fills next. A filled quantity
-    # stays filled, so there are never more passes than options.
+    multi_fill = len(derivation_options) > MULTI_FILL_ABOVE_OPTIONS
+    # Each pass fills at least one quantity, which stays filled, so there are never
+    # more passes than options.
     for _ in range(len(derivation_options)):
-        if not _fill_first_computable(derivation_options):
+        if not _fill_computable(derivation_options, multi_fill):
             break
+    if multi_fill and logger is not None and 'multi_fill' in log_events:
+        logger.info(
+            f'Values of "{_label(sections[0])}" were filled several per pass '
+            f'({len(derivation_options)} derivation options): a relation with a '
+            'narrower tolerance may not have filled first. If values are reported to '
+            "disagree, check them against each relation's tolerance."
+        )
 
     # Step 2: per section, check the relations, report, and keep only the entered
     # values if one does not hold. The messages come first: they name derived values.
@@ -291,11 +320,14 @@ def derive_values(
                 getattr(logger, LOG_EVENTS[event])(message)
 
 
-def _fill_first_computable(derivation_options) -> bool:
+def _fill_computable(derivation_options, multi_fill: bool) -> bool:
     """
-    Fills the empty quantity of the first option whose relation can compute it, and
-    records the relation in the option's history. False if no option can.
+    Fills the empty quantities whose relation can compute them, in the order of the
+    options, and records the relation in the option's history. Without `multi_fill`
+    only the first one, so that the next pass starts again with the narrowest
+    relation. False if no option can.
     """
+    filled = False
     for section, relation, name, quantity_derivation_history in derivation_options:
         if getattr(section, name) is not None:
             continue  # only fill in empty quantities
@@ -303,8 +335,10 @@ def _fill_first_computable(derivation_options) -> bool:
         if value is not None:
             setattr(section, name, value)
             quantity_derivation_history[name] = relation
-            return True
-    return False
+            if not multi_fill:
+                return True
+            filled = True
+    return filled
 
 
 def _deviation(section, relation) -> float | None:
@@ -335,7 +369,7 @@ def _log_messages(
     section, relations, deviations, quantity_derivation_history, entered
 ) -> dict[str, str]:
     """The messages about one section, by event of `LOG_EVENTS`."""
-    label = getattr(section, 'name', None) or section.m_def.name
+    label = _label(section)
 
     def described(relation) -> str:
         """How far `relation` is off, with the values other relations derived for it."""
@@ -541,6 +575,11 @@ def _relations_of(section, group: str | None = None) -> list:
                 f'{", ".join(sorted(unknown))}, which the section does not have.'
             )
     return [relation for relation in found.values() if group in {None, relation.group}]
+
+
+def _label(section) -> str:
+    """The name of a section for messages, or its class."""
+    return getattr(section, 'name', None) or section.m_def.name
 
 
 def _equation(relation) -> str:

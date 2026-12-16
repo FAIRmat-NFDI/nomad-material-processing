@@ -4,8 +4,8 @@ Tests of the relation library, on small sections unrelated to solutions:
 1. Missing values are derived.
 2. Values that agree within the tolerance of a relation are accepted.
 3. Values that disagree are kept, with a warning.
-4. The relation with the narrowest tolerance fills a quantity first.
-5. What is logged.
+4. The relation with the narrowest tolerance fills a quantity first (single fill).
+5. What is logged, including the switch to multi-fill.
 6. Relations that are written wrongly are rejected.
 7. Subclasses inherit, replace and switch off relations as Python does methods;
    a quantity of the same name leaves the relation as it is.
@@ -19,6 +19,7 @@ from nomad.units import ureg
 from structlog import get_logger
 from structlog.testing import capture_logs
 
+from nomad_material_processing import relations
 from nomad_material_processing.relations import (
     derive_values,
     populated,
@@ -227,14 +228,34 @@ class WideRelationFirst(Sample):
                 return self.density * self.volume
 
 
+class VolumeFromReading(NarrowRelationFirst):
+    """Its volume is derived, so m = ρ · V is not computable at first."""
+
+    reading = Quantity(type=float, unit='mL')
+    dead_volume = Quantity(type=float, unit='mL')
+
+    @relation
+    def r3(self, solve_for):
+        """V = reading - dead volume"""
+        match solve_for:
+            case Sample.volume:
+                return self.reading - self.dead_volume
+
+
 # Helpers
 
 DEFAULT = object()  # stands for "log_events not passed"
 
 
 def derived(section, log_events=DEFAULT):
-    """Derives the values of `section`, with what was set in it as entered."""
-    entered = populated(section)
+    """
+    Derives the values of `section`, or of a list of sections, with what was set in
+    them as entered.
+    """
+    if isinstance(section, list):
+        entered = [populated(each) for each in section]
+    else:
+        entered = populated(section)
     options = {} if log_events is DEFAULT else {'log_events': log_events}
     with capture_logs() as logs:
         derive_values(section, entered, get_logger(), **options)
@@ -327,57 +348,101 @@ def test_disagreeing_values_are_kept_with_a_warning(section):
     assert 'do not agree' in warning
 
 
-@pytest.mark.parametrize('section_class', [NarrowRelationFirst, WideRelationFirst])
-def test_the_relation_with_the_narrowest_tolerance_fills_first(section_class):
-    # ρ · V = 1.000 g and n · M = 1.025 g: within 3 %, not within 1 %.
-    sample = section_class(density=1.0, volume=1.0, amount=1.025, molar_mass=1.0)
-
-    logs = derived(sample)
-
-    assert sample.mass.to('g').magnitude == pytest.approx(1.0)
-    assert warnings_in(logs) == []
+# In all cases ρ · V = 1.000 g and n · M = 1.025 g: within 3 %, not within 1 %.
+VOLUME_FROM_READING = dict(
+    density=1.0, reading=1.5, dead_volume=0.5, amount=1.025, molar_mass=1.0
+)
 
 
 @pytest.mark.parametrize(
-    'entered, log_events, expected',
+    'sample, multi_fill, expected_mass',
     [
         (
-            {'area': 7.0, 'width': 2.0, 'height': 3.0},
+            NarrowRelationFirst(density=1.0, volume=1.0, amount=1.025, molar_mass=1.0),
+            False,
+            1.0,
+        ),
+        (
+            WideRelationFirst(density=1.0, volume=1.0, amount=1.025, molar_mass=1.0),
+            False,
+            1.0,
+        ),
+        (VolumeFromReading(**VOLUME_FROM_READING), False, 1.0),
+        # The volume is filled in the same pass as m = n · M: the narrow relation
+        # then finds the mass filled, 2.5 % off, and reports a disagreement.
+        (VolumeFromReading(**VOLUME_FROM_READING), True, None),
+    ],
+    ids=[
+        'narrow relation defined first',
+        'narrow relation defined last',
+        'input of the narrow relation derived',
+        'input of the narrow relation derived, multi-fill: disagreement',
+    ],
+)
+def test_the_relation_with_the_narrowest_tolerance_fills_first(
+    monkeypatch, sample, multi_fill, expected_mass
+):
+    if multi_fill:
+        # Multi-fill whatever the number of derivation options.
+        monkeypatch.setattr(relations, 'MULTI_FILL_ABOVE_OPTIONS', 0)
+
+    logs = derived(sample)
+
+    if expected_mass is None:
+        assert sample.mass is None
+        [warning] = warnings_in(logs)
+        assert 'do not agree' in warning
+    else:
+        assert sample.mass.to('g').magnitude == pytest.approx(expected_mass)
+        assert warnings_in(logs) == []
+
+
+@pytest.mark.parametrize(
+    'section, log_events, expected',
+    [
+        (
+            Rectangle(area=7.0, width=2.0, height=3.0),
             DEFAULT,
             [('warning', 'A = w · h is off by 14 %, tolerance 1 %')],
         ),
-        ({'area': 7.0, 'width': 2.0, 'height': 3.0}, (), []),
+        (Rectangle(area=7.0, width=2.0, height=3.0), (), []),
         (
             # w = 6 / 3 = 2 m from A = w · h, so P = 10 m, but 12 m are entered.
-            {'area': 6.0, 'height': 3.0, 'perimeter': 12.0},
+            Rectangle(area=6.0, height=3.0, perimeter=12.0),
             DEFAULT,
             [('warning', 'P = 2 · (w + h) is off by 17 %')],
         ),
         (
-            {'area': 6.0, 'height': 3.0, 'perimeter': 12.0},
+            Rectangle(area=6.0, height=3.0, perimeter=12.0),
             DEFAULT,
             [('warning', 'width = 2 m from A = w · h')],
         ),
         (
-            {'area': 6.03, 'width': 2.0, 'height': 3.0},
+            Rectangle(area=6.03, width=2.0, height=3.0),
             ('deviation',),
             [('info', 'A = w · h is off by 0.5 %, tolerance 1 %')],
         ),
         (
-            {'area': 6.0, 'width': 2.0},
+            Rectangle(area=6.0, width=2.0),
             ('derived',),
             [('info', 'height = 3 m (A = w · h), perimeter = 10 m (P = 2 · (w + h))')],
         ),
         (
-            {'width': 2.0},
+            Rectangle(width=2.0),
             ('not_derived',),
             [('info', 'cannot be derived: area, height, perimeter.')],
         ),
         (
             # NaN cannot be checked, so it causes no disagreement either.
-            {'area': math.nan, 'width': 2.0, 'height': 3.0},
+            Rectangle(area=math.nan, width=2.0, height=3.0),
             DEFAULT,
             [('warning', 'not finite numbers: area. No values were derived')],
+        ),
+        (
+            # Two derivation options per square: 502, more than 500.
+            [Square(side=1.0) for _ in range(251)],
+            DEFAULT,
+            [('info', 'filled several per pass (502 derivation options)')],
         ),
     ],
     ids=[
@@ -389,10 +454,11 @@ def test_the_relation_with_the_narrowest_tolerance_fills_first(section_class):
         'derived',
         'not derived',
         'not finite, by default',
+        'multi-fill above 500 derivation options, by default',
     ],
 )
-def test_log_events(entered, log_events, expected):
-    logs = derived(Rectangle(**entered), log_events)
+def test_log_events(section, log_events, expected):
+    logs = derived(section, log_events)
 
     assert len(logs) == len(expected)
     for entry, (level, text) in zip(logs, expected):

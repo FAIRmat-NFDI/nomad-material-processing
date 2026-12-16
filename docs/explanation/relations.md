@@ -122,7 +122,7 @@ Its arguments:
 | `entered` | The names of the quantities the user entered, taken with `populated(self)` before anything is written. Only these values are kept when values disagree. With a list of sections, a list of such sets. |
 | `logger` | The logger of `normalize`; optional. |
 | `group` | Apply only the relations of this group; all relations if `None`. |
-| `log_events` | The events to log; by default `('disagreement', 'not_finite')`. See [Logging](#logging). |
+| `log_events` | The events to log; by default `('disagreement', 'not_finite', 'multi_fill')`. See [Logging](#logging). |
 
 In detail, its behaviour is two steps:
 
@@ -151,11 +151,15 @@ their order of definition, base classes first. A wide relation fills only when n
 narrower one can, e.g. when the inputs of the narrow one are not yet known; the
 narrow relation is then only checked against that value.
 
+Above `MULTI_FILL_ABOVE_OPTIONS` = 500 derivation options (about 20 solution
+components), `derive_values` fills several values per pass to save time and logs
+`'multi_fill'`; see the comment at that constant in `relations.py`.
+
 ## Logging
 
 `derive_values` logs the events named in `log_events` if the caller passes a
-`logger`. By default it logs only `'disagreement'` and `'not_finite'`; pass
-`log_events=()` to log nothing:
+`logger`. By default it logs `'disagreement'`, `'not_finite'` and `'multi_fill'`;
+pass `log_events=()` to log nothing:
 
 | Event | Level | Message (example) |
 | --- | --- | --- |
@@ -164,6 +168,7 @@ narrow relation is then only checked against that value.
 | `'derived'` | info | `Derived values of "Rectangle": height = 3 m (A = w · h).` |
 | `'not_derived'` | info | `Values of "Rectangle" that cannot be derived: area, height.` |
 | `'not_finite'` | warning | `Values of "Rectangle" that are not finite numbers: area. No values were derived from them.` |
+| `'multi_fill'` | info | `Values of "Solution" were filled several per pass (2007 derivation options): a relation with a narrower tolerance may not have filled first. If values are reported to disagree, check them against each relation's tolerance.` |
 
 A disagreement is reported in one message per section. It names each equation that
 does not hold, compared on its first quantity, and the values other relations derived
