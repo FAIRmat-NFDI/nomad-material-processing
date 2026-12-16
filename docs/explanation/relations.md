@@ -59,9 +59,11 @@ Rules:
 
 - **Tolerances.** Values agree with a relation if the first quantity in its `case`
   labels and the value the relation gives for it differ by at most `rtol`, relative
-  to the larger of the two. The default, `DEFAULT_RTOL` = 1 %, suits values that are
-  measured each on its own, e.g. a weighed mass, a pipetted volume and a density from
-  the literature. A quantity that can be zero needs an absolute tolerance as well,
+  to the larger of the two. The default, `DEFAULT_RTOL` = 2.5 %, suits values that
+  are measured each on its own, e.g. a weighed mass, a pipetted volume and a density
+  from the literature: a pipette near the bottom of its range, a viscous solvent, a
+  mass of a few milligrams or a density at another temperature are each off by
+  about 1 %, and their errors add up. A quantity that can be zero needs an absolute tolerance as well,
   in its unit, because near zero any relative difference is large:
 
   ```py
@@ -130,8 +132,8 @@ nothing:
 
 | Event | Level | Message (example) |
 | --- | --- | --- |
-| `'disagreement'` | warning | `The entered values of "X" do not agree: m = ρ · V is off by 12 %, tolerance 1 %. Entered: density=800 g/l, mass=900 mg, volume=1 ml. No values were derived.` |
-| `'deviation'` | info | `Values of "X" differ within the tolerance of their relations: m = ρ · V is off by 0.3 %, tolerance 1 %.` |
+| `'disagreement'` | warning | `The entered values of "X" do not agree: m = ρ · V is off by 12 %, tolerance 2.5 %. Entered: density=800 g/l, mass=900 mg, volume=1 ml. No values were derived.` |
+| `'deviation'` | info | `Values of "X" differ within the tolerance of their relations: m = ρ · V is off by 0.3 %, tolerance 2.5 %.` |
 | `'derived'` | info | `Derived values of "Rectangle": height = 3 m (A = w · h).` |
 | `'not_derived'` | info | `Values of "Rectangle" that cannot be derived: area, height.` |
 
@@ -139,7 +141,7 @@ A disagreement is reported in one message per section. It names each equation th
 does not hold, compared on its first quantity, and the values other relations derived
 for it, e.g. the mass of a solution from the sum of its components when it is checked
 against density and volume:
-`m = ρ · V is off by 10 %, tolerance 1 % (mass = 1.405 g from m = Σ m_i)`.
+`m = ρ · V is off by 10 %, tolerance 2.5 % (mass = 1.405 g from m = Σ m_i)`.
 Entered values contradict each other in both cases, directly or through a derived
 value.
 

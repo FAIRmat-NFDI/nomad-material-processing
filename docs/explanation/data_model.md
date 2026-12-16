@@ -121,12 +121,7 @@ class Solution(CompositeSystem, EntryData):
     solvent_volume: float
     measured_volume: float
     density: float
-    components: list[
-        Union(
-            SolutionComponent,
-            SolutionPortion,
-        )
-    ]
+    components: list[BaseSolutionComponent]  # SolutionComponent or SolutionPortion
     solution_storage: SolutionStorage
 ```
 

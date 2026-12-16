@@ -81,7 +81,7 @@ __all__ = [
 # Default tolerances of a relation. Relations connect values that are often measured
 # independently, e.g. m = ρ · V with a weighed mass, a pipetted volume and a density
 # from the literature, which agree only within the precision of these measurements.
-DEFAULT_RTOL = 1e-2
+DEFAULT_RTOL = 2.5e-2
 DEFAULT_ATOL = None
 
 

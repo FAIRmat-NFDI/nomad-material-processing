@@ -437,6 +437,9 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
         `solvent_volume` of the solution, or with the volume of one solvent, it gives
         the volume of each solvent; or derived from the volumes of the solvents. Enter
         the fraction of every solvent: a missing one is not taken as the rest of 1.
+        The solvents of a portion of another solution get their fraction derived, as
+        it cannot be entered there: with a portion, enter `solvent_volume` or the
+        volume of each added solvent as well.
         """,
         a_eln=ELNAnnotation(
             component='NumberEditQuantity',
@@ -781,7 +784,9 @@ class Solution(CompositeSystem, EntryData):
         Before mixing: the sum of the volumes of the solvents as added, e.g. 1 mL of
         DMF:DMSO 4:1. Entered, then with `solvent_volume_fraction` of each solvent it
         gives their volumes; or derived from the volumes of the solvents, or from the
-        volume and `solvent_volume_fraction` of one solvent.
+        volume and `solvent_volume_fraction` of one solvent. Enter it when a portion of
+        another solution brings solvents and the added solvents are given by their
+        fractions only.
         """,
         type=float,
         a_eln=ELNAnnotation(
