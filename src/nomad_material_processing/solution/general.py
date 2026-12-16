@@ -64,10 +64,6 @@ configuration = config.get_plugin_entry_point(
     'nomad_material_processing.solution:schema'
 )
 
-# Of what relations do (see `relations.LOG_EVENTS`), only contradictions between
-# entered values are logged.
-LOGGED_RELATION_EVENTS = ['disagreement']
-
 # Versions up to 1.0.7 converted between mass and amount of substance with the exact
 # mass (most abundant isotopes), not the molar mass (natural abundance). The two
 # differ by up to about 2 % (Zn, Mo); within this tolerance, saved pairs still agree.
@@ -680,9 +676,7 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
         # solution is responsible for deriving the values of all of them together.
         # In a component outside a solution, the relations derive its values on itself.
         if not self.is_in_solution():
-            relations.derive_values(
-                self, entered, logger, log_events=LOGGED_RELATION_EVENTS
-            )
+            relations.derive_values(self, entered, logger)
         super().normalize(archive, logger)
 
 
@@ -936,7 +930,6 @@ class Solution(CompositeSystem, EntryData):
             [self, *contributions_of_all_components],
             [entered, *(populated(contribution) for contribution in contributions_of_all_components)],
             logger,
-            log_events=LOGGED_RELATION_EVENTS,
         )
 
         unknown = self.parts_not_known()
@@ -1175,9 +1168,7 @@ class SolutionPortion(SystemComponent, BaseSolutionComponent):
         if self.system:
             if not self.name:
                 self.name = self.system.name
-            relations.derive_values(
-                self, entered, logger, log_events=LOGGED_RELATION_EVENTS
-            )
+            relations.derive_values(self, entered, logger)
             if self.fraction_used is not None and self.fraction_used > 1:
                 logger.warning(
                     f'More of "{self.name}" is used than the solution contains.'

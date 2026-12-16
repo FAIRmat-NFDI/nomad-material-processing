@@ -5,7 +5,11 @@ volume and density, its molarity from its amount and the volume of the solution.
 The module `nomad_material_processing.relations` lets a schema write such equations
 down once, next to its quantities, and fill in the quantities that follow from them
 in `normalize`. Which quantity can be populated from which others is then visible in
-the schema itself, instead of being spread over conditions in `normalize`.
+the schema itself, instead of being spread over conditions in `normalize`. After population
+all the data is checked for consistency within the given tolerances. If at least one 
+inconsistency is detected, all quantities accessed by the relations of the sction 
+(or if defined the relations group) are reset to user input. Warnings can be logged in
+ this case.
 
 ## Writing a relation
 
@@ -34,70 +38,25 @@ class SolutionComponent(...):
 
 Rules:
 
-- **The `case` labels name what the relation may set.** `derive_values` fills in, and
-  unsets after a disagreement, only the quantities with a `case`. A quantity the
-  relation only reads, e.g. the component masses in m = Σ m_i, gets no `case`; the
-  relation is still checked with it. The first `case` stands for the equation when
-  the relation is checked. Only the labels of `match solve_for` count: another
-  `match` in the relation, e.g. on a shape to choose the formula, names nothing. A
-  relation without `match solve_for` raises a `ValueError`.
-- **Each label is `<ClassName>.<quantity>`,** the definition of the quantity, so that
-  an IDE can check it, go to it and rename it. `self.__class__.<quantity>` works too. The name must
-  be the quantity's own name, not an alias. A label matches by this name, so both forms
+- **The `case` labels name what the relation may set.** Only the `case` labels of `match solve_for` are read as
+  quantities to set. A relation without `match solve_for` raises a `ValueError`. The first `case` stands for the equation when
+  the relation is checked. 
+- **Each label is `<ClassName>.<quantity>`,** `self.__class__.<quantity>` works too (no aliases). A label matches by this name, so both forms
   also match in a subclass that redefines the quantity, and for a quantity the class
   inherits. A label of another form, or one that is not a quantity of the section,
   raises a `ValueError`.
-- **Missing inputs need no checks.** If an input is `None`, Python raises a
-  `TypeError` (`None * ...`) or a `ZeroDivisionError`; both mean "not computable yet",
-  and the relation is tried again in the next pass.
-- **A relation that does not apply** raises `NotApplicable`: to a section, e.g.
-  molality to a solvent, or to its inputs, e.g. a fraction of 1 or more where the part
-  of a total is computed.
-- **Sections that may be missing** are checked first, and the relation raises
-  `NotApplicable` without them. `None.measured_volume` would raise an
-  `AttributeError`, which is not caught, because a misspelt name raises it too:
+- **Missing inputs need no checks.** `TypeError` and `ZeroDivisionError` are handled on derivation.
+- **A relation that does not apply raises `NotApplicable`**: For example:
 
   ```py
   if not self.is_in_solution():
       raise NotApplicable
   ```
 - **Values of other sections are inputs only.** A relation may read values of other
-  sections, e.g. `self.system.density` or `self.solution()`, but it is
-  only used to set the quantities in its `case` labels, which belong to its own
-  section. So an equation between quantities of two sections that is needed in both
-  directions is written on each of them, e.g. `Solution.r5` derives the total
-  solvent volume from a solvent, and `SolutionComponent.r11` derives each solvent's
-  volume from the total.
-- **Sums** use `total(...)` from `nomad_material_processing.utils`, which counts a
-  missing term as "not computable" instead of summing the known terms:
+  sections, e.g. `self.system.density` or `self.solution()`, but never list them in solve_for. 
+  This leads to a clear encapsulation of populating quantities. A label whose class is not the section's class or one of its bases raises a
+  `ValueError`.
 
-  ```py
-  @relation
-  def r1(self, solve_for):
-      """m = Σ m_i"""
-      match solve_for:
-          case Solution.mass:
-              return total(component.mass for component in self.components)
-  ```
-
-- **Fractions of a total** are written as they read, value / Σ values. Their
-  inverse needs `inverse_of_fraction(fraction, others)` from `solution.utils`, because
-  the total contains the value that is looked for. It raises `NotApplicable` where no
-  value exists, e.g. for a fraction of 1 or more:
-
-  ```py
-  others = [c for c in self.solution().contributions() if c is not self]
-  match solve_for:
-      case SolutionComponent.mass_fraction:
-          return self.mass / total(c.mass for c in self.solution().contributions())
-      case SolutionComponent.mass:
-          return inverse_of_fraction(self.mass_fraction, [c.mass for c in others])
-  ```
-
-- **Unitless results need no conversion.** A ratio such as mass / mass may keep
-  units like g/kg; for a quantity without unit, `derive_values` converts it to a plain
-  number, e.g. 0.002 for 2 g/kg. A result with a physical unit raises a
-  `DimensionalityError` there.
 - **Tolerances.** Values agree with a relation if the first quantity in its `case`
   labels and the value the relation gives for it differ by at most `rtol`, relative
   to the larger of the two. The default, `DEFAULT_RTOL` = 1 %, suits values that are
@@ -108,6 +67,7 @@ Rules:
   ```py
   @relation(rtol=1e-3, atol=1e-6 * ureg.mol)
   ```
+  **Note that whenever at least one relation in a section is not satified, all relations of this section (or if defined the relation group) are treated as 'inconsistent' and the population is reset to user input with a warning if set in log_events (default is yes)**
 
 ## What `derive_values` does
 
@@ -118,7 +78,7 @@ It is called in `normalize`:
 ```py
 def normalize(self, archive, logger):
     entered = populated(self)
-    relations.derive_values(self, entered, logger, log_events=['disagreement'])
+    relations.derive_values(self, entered, logger)
     super().normalize(archive, logger)
 ```
 
@@ -130,34 +90,40 @@ Its arguments:
 | `entered` | The names of the quantities the user entered, taken with `populated(self)` before anything is written. Only these values are kept when values disagree. With a list of sections, a list of such sets. |
 | `logger` | The logger of `normalize`; optional. |
 | `group` | Apply only the relations of this group; all relations if `None`. |
-| `log_events` | The events to log; nothing is logged by default. See [Logging](#logging). |
+| `log_events` | The events to log; by default `('disagreement',)`. See [Logging](#logging). |
 
-In detail, its behaviour is fixed:
+In detail, its behaviour is two steps:
 
+1. Deriving new values:
 - **It writes only empty quantities.** A quantity that has a value is never changed
   by a relation, whether the value was entered or derived before.
 - **It writes a value only if the relation can compute it.** An input that is `None`
   makes the relation not computable, and the quantity stays empty.
 - **It repeats until nothing changes,** so a value derived by one relation can be the
   input of another, whatever their order in the code.
-- **It then checks each relation whose quantities all have a value,** with the
+2. Checking the consistency of the data and (potential) data reset:
+- **It checks each relation whose quantities all have a value,** with the
   tolerance `rtol` of the relation. If one does not hold, it unsets every value of the
   section that is not in `entered`, for all relations of the section (of the group
   applied), not only those that disagree: it cannot tell which entered value is
   wrong, so any derived value may be affected.
-- **It logs only what it is asked to log** (see below).
+- **It logs different events if asked** (see below).
 
-What counts as entered is decided by the caller through `entered`. If the values
-agree up to rounding, the result does not depend on the order of the relations. If
-they agree only within a larger tolerance, and two relations can give the same
-quantity, the relation that fills it first wins: the value is then accurate to the
-tolerance. If the values do not agree, every value outside `entered` is unset,
-whichever relation derived it.
+A Note on the order of relations:
+
+The order of the relations matters when two of them can fill the same quantity: the
+first one fills it, and the other is checked against that value with its own
+tolerance. Define the relation with the narrower tolerance first. A value filled by a
+relation with a wide tolerance may be off by more than a narrow one allows, and the
+check then reports a disagreement that the other order avoids. The order is the order
+of definition in the class, base classes first; a relation whose inputs are derived
+later fills later, whatever its place.
 
 ## Logging
 
-`derive_values` logs nothing unless the caller passes a `logger` and names the events
-in `log_events`:
+`derive_values` logs the events named in `log_events` if the caller passes a
+`logger`. By default it logs only `'disagreement'`; pass `log_events=()` to log
+nothing:
 
 | Event | Level | Message (example) |
 | --- | --- | --- |
@@ -191,7 +157,7 @@ from nomad_material_processing.relations import populated
 def normalize(self, archive, logger):
     entered = populated(self)
     ...  # values that are not relations, e.g. a lookup in a database
-    relations.derive_values(self, entered, logger, log_events=['disagreement'])
+    relations.derive_values(self, entered, logger)
     super().normalize(archive, logger)
 ```
 
@@ -202,8 +168,8 @@ def normalize(self, archive, logger):
   value.
 - A value that is derived by other means, e.g. the molar mass from PubChem, is set
   after `entered` is taken and before `derive_values`, so it counts as derived.
-- `log_events=['disagreement']` reports contradictions, which the user should see:
-  they are why derived values stay empty. Missing values are the normal state of an
+- The default `log_events` reports contradictions, which the user should see: they
+  are why derived values stay empty. Missing values are the normal state of an
   entry that is being filled in, so `'not_derived'` is left out.
 
 In this plugin, `SolutionComponent` derives its mass, volume, density and amount of
@@ -269,7 +235,7 @@ class Gas(...):
 
     def normalize(self, archive, logger):
         entered = populated(self)
-        relations.derive_values(self, entered, logger, log_events=['disagreement'])
+        relations.derive_values(self, entered, logger)
         super().normalize(archive, logger)
 ```
 

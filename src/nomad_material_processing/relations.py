@@ -37,7 +37,7 @@ can solve for; only these does `derive_values` fill in:
 
         def normalize(self, archive, logger):
             entered = populated(self)
-            derive_values(self, entered, logger, log_events=['disagreement'])
+            derive_values(self, entered, logger)
 
 An input that is `None` makes a relation not computable: Python raises a `TypeError`
 for `None * ...`, which `derive_values` catches, so relations need no checks for
@@ -104,7 +104,9 @@ def relation(
     """
 
     def mark(method):
-        method.quantities = _solvable_for(method)
+        labels = _case_labels(method)
+        method.quantities = tuple(name for _, name in labels)
+        method.label_classes = tuple(owner for owner, _ in labels)
         method.group = group
         method.rtol = rtol
         method.atol = atol
@@ -195,7 +197,7 @@ def derive_values(
     entered,
     logger: 'BoundLogger' = None,
     group: str | None = None,
-    log_events=(),
+    log_events=('disagreement',),
 ) -> None:
     """
     Applies the relations (of `group`, if given) of one section and its set of
@@ -209,10 +211,11 @@ def derive_values(
        If one does not hold, every quantity of the section's relations that is not
        in its entered set is unset.
 
-    Nothing is logged unless the events are named in `log_events` and a `logger` is
-    given; see `LOG_EVENTS`. A disagreement is reported in one message per section,
-    naming the equations that do not hold and the values other relations derived for
-    them.
+    The events named in `log_events` are logged if a `logger` is given; see
+    `LOG_EVENTS`. By default only disagreements, which the user should see: they are
+    why derived values stay empty. A disagreement is reported in one message per
+    section, naming the equations that do not hold and the values other relations
+    derived for them.
     """
     unknown = set(log_events) - set(LOG_EVENTS)
     if unknown:
@@ -404,12 +407,13 @@ class _SolveFor:
         return f'solve_for {self.definition.name}'
 
 
-def _solvable_for(method) -> tuple[str, ...]:
+def _case_labels(method) -> tuple[tuple[str, str], ...]:
     """
-    The quantity names in the `case` labels of `match solve_for` in `method`, in their
-    order: the quantities the relation solves for. The first one stands for the
-    equation when the relation is checked. A label is `<ClassName>.<name>` or
-    `self.__class__.<name>`. Other `match` statements in the method are not read.
+    The `case` labels of `match solve_for` in `method`, in their order, each as
+    (class, quantity name): the quantities the relation solves for. The first one
+    stands for the equation when the relation is checked. A label is
+    `<ClassName>.<name>` or `self.__class__.<name>`. Other `match` statements in the
+    method are not read.
     """
     # The labels are read from the source, because Python evaluates them only when
     # the method runs. `dedent`: a method's source is indented in its class.
@@ -433,7 +437,7 @@ def _solvable_for(method) -> tuple[str, ...]:
             f'Relation {method.__name__}: write a `match {solve_for}:` with a '
             '`case` for each quantity the relation solves for.'
         )
-    names = []
+    labels = []
     for case in cases:
         attribute = getattr(case.pattern, 'value', None)
         owner = (
@@ -445,8 +449,8 @@ def _solvable_for(method) -> tuple[str, ...]:
                 '`case <ClassName>.<quantity>:` or `case self.__class__.<quantity>:`, '
                 f'not `{ast.unparse(case.pattern)}`.'
             )
-        names.append(attribute.attr)
-    return tuple(names)
+        labels.append((owner, attribute.attr))
+    return tuple(labels)
 
 
 def _relations_of(section, group: str | None = None) -> list:
@@ -466,7 +470,17 @@ def _relations_of(section, group: str | None = None) -> list:
                 found[name] = attribute
             else:
                 found.pop(name, None)
+    # A label names a quantity of the section by its class or a base class. A label
+    # with another class would still match a quantity of the same name here, e.g.
+    # `SolutionComponent.mass` the mass of a solution, so it is rejected.
+    own_classes = {cls.__name__ for cls in type(section).__mro__} | {'self.__class__'}
     for relation in found.values():
+        if foreign := set(relation.label_classes) - own_classes:
+            raise ValueError(
+                f'Relation {relation.__name__} of {section.m_def.name} names '
+                f'{", ".join(sorted(foreign))} in its `case` labels: a relation sets '
+                'only quantities of its own section.'
+            )
         if unknown := set(relation.quantities) - set(section.m_def.all_quantities):
             raise ValueError(
                 f'Relation {relation.__name__} of {section.m_def.name} solves for '
