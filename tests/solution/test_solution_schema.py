@@ -90,7 +90,7 @@ def test_solution():
         ],
     )
     normalize_all(main_solution_archive)
-    water, salt = main_solution_archive.data.components[0].substances
+    water, salt = main_solution_archive.data.components[0].contents
     assert water.molarity.to('mol/l').magnitude == pytest.approx(
         starter_water_concentration.to('mol/l').magnitude, rel=1e-3
     )
@@ -122,7 +122,7 @@ def test_solution():
     )
     normalize_all(main_solution_archive)
     portion, water_added = main_solution_archive.data.components
-    water_from_starter, salt = portion.substances
+    water_from_starter, salt = portion.contents
     # The water comes from two components: together they give the water in total.
     assert (water_from_starter.molarity + water_added.molarity).to(
         'mol/l'

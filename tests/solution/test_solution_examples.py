@@ -98,8 +98,8 @@ def test_diluted_stock_brings_its_share_of_water_and_salt(mock_pubchem):
     portion = dilution.components[0]
     assert magnitude(portion.mass, 'g') == pytest.approx(102)
     assert portion.fraction_used == pytest.approx(0.2)
-    water_share = by_name(portion.substances, 'Water')
-    salt_share = by_name(portion.substances, 'Sodium chloride')
+    water_share = by_name(portion.contents, 'Water')
+    salt_share = by_name(portion.contents, 'Sodium chloride')
     assert magnitude(water_share.mass, 'g') == pytest.approx(100)
     assert magnitude(salt_share.mass, 'g') == pytest.approx(2)
     assert salt_share.mass_fraction == pytest.approx(2 / 202)

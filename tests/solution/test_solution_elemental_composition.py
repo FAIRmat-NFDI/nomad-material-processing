@@ -5,7 +5,7 @@ from nomad.units import ureg
 from nomad_material_processing.solution.general import (
     Solution,
     SolutionComponent,
-    SolutionComponentReference,
+    SolutionPortion,
 )
 
 
@@ -56,7 +56,7 @@ def test_a_part_of_a_stock_solution_counts_with_the_elements_of_that_part(
     from_stock = normalized(
         Solution(
             components=[
-                SolutionComponentReference(system=stock, **part_used),
+                SolutionPortion(system=stock, **part_used),
                 SolutionComponent(substance_name='Water', mass=100 * ureg('g')),
             ],
         )

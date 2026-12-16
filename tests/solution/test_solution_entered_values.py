@@ -8,7 +8,7 @@ from nomad_material_processing.solution.general import (
     MolarConcentration,
     Solution,
     SolutionComponent,
-    SolutionComponentReference,
+    SolutionPortion,
 )
 
 # The quantities the relations connect. `populated(section) & QUANTITIES` is the set
@@ -280,16 +280,16 @@ def test_salt_taken_over_from_a_stock_solution(
     result, _ = normalized_with_logs(
         Solution(
             components=[
-                SolutionComponentReference(system=salt_water(**stock), **portion)
+                SolutionPortion(system=salt_water(**stock), **portion)
             ]
         )
     )
 
     portion = result.components[0]
     if expected_salt is None:
-        assert portion.substances == []
+        assert portion.contents == []
     else:
-        _, salt = portion.substances
+        _, salt = portion.contents
         assert salt.mass.to('g').magnitude == pytest.approx(
             expected_salt.to('g').magnitude
         )
@@ -300,7 +300,7 @@ def test_portion_larger_than_the_solution_is_kept_with_a_warning(mock_pubchem):
     result, logs = normalized_with_logs(
         Solution(
             components=[
-                SolutionComponentReference(system=stock, volume=600 * ureg('mL'))
+                SolutionPortion(system=stock, volume=600 * ureg('mL'))
             ]
         )
     )
@@ -434,7 +434,7 @@ def test_concentration_after_dilution(mock_pubchem):
         Solution(
             measured_volume=200 * ureg('mL'),
             components=[
-                SolutionComponentReference(
+                SolutionPortion(
                     system=salt_water(measured_volume=500 * ureg('mL')),
                     volume=100 * ureg('mL'),
                 ),
@@ -443,7 +443,7 @@ def test_concentration_after_dilution(mock_pubchem):
         )
     )
 
-    _, salt = result.components[0].substances
+    _, salt = result.components[0].contents
     expected = 2 * ureg('g') / (58.44 * ureg('g/mol')) / (200 * ureg('mL'))
     assert salt.molarity.to('mol/L').magnitude == pytest.approx(
         expected.to('mol/L').magnitude, rel=1e-3
@@ -506,7 +506,7 @@ def test_each_source_of_a_substance_shows_its_own_contribution(
         Solution(
             measured_volume=200 * ureg('mL'),
             components=[
-                SolutionComponentReference(
+                SolutionPortion(
                     system=salt_water(measured_volume=500 * ureg('mL')),
                     volume=100 * ureg('mL'),
                 ),
@@ -515,7 +515,7 @@ def test_each_source_of_a_substance_shows_its_own_contribution(
         )
     )
 
-    water_from_stock, _ = result.components[0].substances
+    water_from_stock, _ = result.components[0].contents
     water_added = result.components[1]
     expected = 100 * ureg('g') / (18.015 * ureg('g/mol')) / (200 * ureg('mL'))
     for water in (water_from_stock, water_added):

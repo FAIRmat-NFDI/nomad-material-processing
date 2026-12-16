@@ -64,7 +64,10 @@ Rules:
 - **Values of other sections are inputs only.** A relation may read values of other
   sections, e.g. `self.system.density` or `self.solution()`, but it is
   only used to set the quantities in its `case` labels, which belong to its own
-  section.
+  section. So an equation between quantities of two sections that is needed in both
+  directions is written on each of them, e.g. `Solution.r5` derives the total
+  solvent volume from a solvent, and `SolutionComponent.r11` derives each solvent's
+  volume from the total.
 - **Sums** use `total(...)` from `nomad_material_processing.utils`, which counts a
   missing term as "not computable" instead of summing the known terms:
 

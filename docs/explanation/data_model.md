@@ -124,7 +124,7 @@ class Solution(CompositeSystem, EntryData):
     components: list[
         Union(
             SolutionComponent,
-            SolutionComponentReference,
+            SolutionPortion,
         )
     ]
     solution_storage: SolutionStorage
@@ -139,7 +139,7 @@ per volume of solution use _measured_volume_ only. All relations are listed in
 
 The _components_ sub-section, inherited from `CompositeSystem` and re-defined, lists
 what was added to the solution: pure substances (`SolutionComponent`) and portions of
-other `Solution` entries (`SolutionComponentReference`).
+other `Solution` entries (`SolutionPortion`).
 
 `SolutionComponent` extends `PureSubstanceComponent`. The _pure_substance_
 sub-section specifies the chemical compound and is looked up in PubChem from
@@ -168,18 +168,18 @@ class SolutionComponent(PureSubstanceComponent):
     molar_concentration: MolarConcentration  # deprecated
 ```
 
-`SolutionComponentReference` makes a reference to another `Solution` entry and
+`SolutionPortion` makes a reference to another `Solution` entry and
 specifies the portion of it that is used, by its mass, volume or _fraction_used_. The
 referenced solution stays one component; its solvents and solutes are listed in
-_substances_, scaled to the part used, each with its contribution to the new solution.
+_contents_, scaled to the part used, each with its contribution to the new solution.
 
 ```py
-class SolutionComponentReference(SystemComponent):
+class SolutionPortion(SystemComponent):
     system: Solution
     volume: float
     mass: float
     fraction_used: float
-    substances: list[SolutionComponent]  # derived
+    contents: list[SolutionComponent]  # derived
 ```
 
 The solvents and solutes of a solution are its components with the role solvent or

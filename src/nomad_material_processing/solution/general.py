@@ -516,7 +516,7 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
     def r5(self, solve_for):
         """molality = amount_of_substance / Σ mass of the solvents"""
         # a solvent per mass or volume of the solvents has no meaning
-        if not self.is_in_solution() or self.component_role == 'Solvent':
+        if not self.sums_known() or self.component_role == 'Solvent':
             raise NotApplicable
         match solve_for:
             case SolutionComponent.molality:
@@ -543,7 +543,7 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
     @relation
     def r7(self, solve_for):
         """mole_fraction = amount_of_substance / Σ amount_of_substance"""
-        if not self.is_in_solution():
+        if not self.sums_known():
             raise NotApplicable
         others = [c for c in self.solution().contributions() if c is not self]
         match solve_for:
@@ -559,7 +559,7 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
     @relation
     def r8(self, solve_for):
         """mass_fraction = mass / Σ mass"""
-        if not self.is_in_solution():
+        if not self.sums_known():
             raise NotApplicable
         others = [c for c in self.solution().contributions() if c is not self]
         match solve_for:
@@ -573,7 +573,7 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
     @relation
     def r9(self, solve_for):
         """volume_fraction = volume / Σ volume (volumes before mixing)"""
-        if not self.is_in_solution():
+        if not self.sums_known():
             raise NotApplicable
         others = [c for c in self.solution().contributions() if c is not self]
         match solve_for:
@@ -613,7 +613,7 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
     @relation
     def r12(self, solve_for):
         """solute_mole_fraction = amount_of_substance / Σ amount of the solutes"""
-        if not self.is_in_solution() or self.component_role != 'Solute':
+        if not self.sums_known() or self.component_role != 'Solute':
             raise NotApplicable
         others = [c for c in self.solution().solute_contributions() if c is not self]
         match solve_for:
@@ -647,6 +647,14 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
     def is_in_solution(self) -> bool:
         """Whether this section is part of a solution (see `solution`)."""
         return self.solution() is not None
+
+    def sums_known(self) -> bool:
+        """
+        Whether this section is in a solution whose sums over all contributions are
+        known: not while the part used of a portion is not known, as the sums would
+        miss its substances.
+        """
+        return self.is_in_solution() and not self.solution().parts_not_known()
 
     def normalize(self, archive: 'EntryArchive', logger: 'BoundLogger') -> None:
         """
@@ -683,7 +691,7 @@ class Solution(CompositeSystem, EntryData):
     A liquid solution. A solution is described on two levels:
 
     1. Components (`components`): what was added, as entered. A component is not
-       necessarily one substance: a `SolutionComponentReference` is a portion of
+       necessarily one substance: a `SolutionPortion` is a portion of
        another solution and brings all of its solvents and solutes.
     2. Contributions (`contributions()`): one `SolutionComponent` per substance that
        a component brings. A pure component is its own contribution; a portion of a
@@ -809,7 +817,7 @@ class Solution(CompositeSystem, EntryData):
         What was added to the solution, as entered: pure substances, and portions of
         other solutions. A component is not necessarily one substance: a portion of a
         stock solution brings all of its solvents and solutes, which are listed in the
-        portion's `substances`. Concentrations and fractions are therefore computed
+        portion's `contents`. Concentrations and fractions are therefore computed
         per substance brought.
         """,
         repeats=True,
@@ -819,7 +827,7 @@ class Solution(CompositeSystem, EntryData):
         section_def=SolutionComponent,
         description="""
         Deprecated and left empty: the solvents are the components with the role
-        solvent, and the solvents brought by portions (their `substances`).
+        solvent, and the solvents brought by portions (their `contents`).
         """,
         deprecated='Use the components with the role solvent instead.',
         repeats=True,
@@ -829,7 +837,7 @@ class Solution(CompositeSystem, EntryData):
         section_def=SolutionComponent,
         description="""
         Deprecated and left empty: the solutes are the components with the role
-        solute, and the solutes brought by portions (their `substances`).
+        solute, and the solutes brought by portions (their `contents`).
         """,
         deprecated='Use the components with the role solute instead.',
         repeats=True,
@@ -869,6 +877,9 @@ class Solution(CompositeSystem, EntryData):
     @relation
     def r4(self, solve_for):
         """solvent_volume = Σ volume of the solvents"""
+        # The sum would miss the solvents of a portion whose part used is not known.
+        if self.parts_not_known():
+            raise NotApplicable
         match solve_for:
             case Solution.solvent_volume:
                 return total(c.volume for c in self.solvent_contributions())
@@ -876,6 +887,10 @@ class Solution(CompositeSystem, EntryData):
     @relation
     def r5(self, solve_for):
         """solvent_volume = volume / solvent_volume_fraction of a solvent"""
+        # The solvent with a volume and a fraction may be in a portion whose part
+        # used is not known.
+        if self.parts_not_known():
+            raise NotApplicable
         match solve_for:
             case Solution.solvent_volume:
                 # Any solvent with a volume and a fraction gives the total, so the
@@ -892,8 +907,8 @@ class Solution(CompositeSystem, EntryData):
         components, in one call of `relations.derive_values`. Entered values are
         never changed.
         NOMAD normalizes the components first: each `SolutionComponent` has its
-        PubChem data and molar mass, and each `SolutionComponentReference` its part
-        used and `substances`.
+        PubChem data and molar mass, and each `SolutionPortion` its part
+        used and `contents`.
 
         Args:
             archive (EntryArchive): A NOMAD archive.
@@ -916,11 +931,7 @@ class Solution(CompositeSystem, EntryData):
         # completes the mass of the solution; so they are derived together. A portion
         # whose part used is not known brings nothing yet, but the other components
         # are still derived, e.g. their molarity.
-        contributions_of_all_components = [
-            contribution
-            for component in self.components
-            for contribution in component.contributions()
-        ]
+        contributions_of_all_components = self.contributions()
         relations.derive_values(
             [self, *contributions_of_all_components],
             [entered, *(populated(contribution) for contribution in contributions_of_all_components)],
@@ -962,11 +973,9 @@ class Solution(CompositeSystem, EntryData):
         The contributions of all components, i.e. every substance brought: each pure
         component, and each substance of a portion of another solution (see
         `BaseSolutionComponent.contributions`). The relations of the components take
-        their sums from here. Not computable while the part used of a portion is not
-        known: the sums would miss its substances.
+        their sums from here. A portion whose part used is not known brings nothing
+        yet (see `parts_not_known`).
         """
-        if self.parts_not_known():
-            raise NotApplicable
         return [
             contribution
             for component in self.components
@@ -986,7 +995,7 @@ class Solution(CompositeSystem, EntryData):
         return [
             component.name
             for component in self.components
-            if isinstance(component, SolutionComponentReference)
+            if isinstance(component, SolutionPortion)
             and component.fraction_used is None
         ]
 
@@ -1006,16 +1015,16 @@ class SolutionReference(CompositeSystemReference):
     )
 
 
-class SolutionComponentReference(SystemComponent, BaseSolutionComponent):
+class SolutionPortion(SystemComponent, BaseSolutionComponent):
     """
     A portion of another solution used as a component, given by its mass, volume or
     `fraction_used`. The referenced solution stays one component: its solvents and
-    solutes are listed in `substances`, each with its share and its contribution to
+    solutes are listed in `contents`, each with its share and its contribution to
     this solution.
     """
 
     m_def = Section(
-        description='A reference to the solution that is being used as a component.',
+        description='A portion of another solution used as a component.',
         a_eln=ELNAnnotation(
             properties=SectionProperties(
                 order=[
@@ -1054,11 +1063,11 @@ class SolutionComponentReference(SystemComponent, BaseSolutionComponent):
     fraction_used = Quantity(
         type=float,
         description="""
-        The part of the referenced solution that is used, from 0 to 1. Derived from
-        the mass of the portion and the mass of the referenced solution. A volume of
-        the portion is converted to its mass with the density of the referenced
-        solution, which follows from its mass and `measured_volume` (the volume
-        before mixing, `calculated_volume`, is not used).
+        The part of the referenced solution that is used, from 0 to 1, the same by
+        mass and by volume. Derived from the mass of the portion and the mass of the
+        referenced solution, or from the volume of the portion and the
+        `measured_volume` of the referenced solution (the volume before mixing,
+        `calculated_volume`, is not used).
 
         Pouring or pipetting a solution into another vessel never transfers all of
         it: enter the measured mass or volume of the portion rather than 1. If the
@@ -1075,14 +1084,15 @@ class SolutionComponentReference(SystemComponent, BaseSolutionComponent):
         ),
     )
 
-    substances = SubSection(
+    contents = SubSection(
         section_def=SolutionComponent,
         description="""
-        Derived: the solvents and solutes of the referenced solution in the part used,
-        e.g. 2 g of sodium chloride from a fifth of a stock solution with 10 g. Each
-        has its share (mass, volume, amount of substance) and its contribution to the
-        concentrations and fractions of this solution. Empty while `fraction_used` is
-        not known.
+        Derived, not entered: the contents of the portion, i.e. the solvents and
+        solutes of the referenced solution in the part used, e.g. 2 g of sodium
+        chloride from a fifth of a stock solution with 10 g. Each has its share
+        (mass, volume, amount of substance) and its contribution to the
+        concentrations and fractions of this solution. Empty while `fraction_used`
+        is not known.
         """,
         repeats=True,
     )
@@ -1091,44 +1101,54 @@ class SolutionComponentReference(SystemComponent, BaseSolutionComponent):
     def r1(self, solve_for):
         """mass = density of the referenced solution · volume"""
         match solve_for:
-            case SolutionComponentReference.mass:
+            case SolutionPortion.mass:
                 return self.system.density * self.volume
-            case SolutionComponentReference.volume:
+            case SolutionPortion.volume:
                 return self.mass / self.system.density
 
     @relation
     def r2(self, solve_for):
         """mass = fraction_used · mass of the referenced solution"""
         match solve_for:
-            case SolutionComponentReference.mass:
+            case SolutionPortion.mass:
                 return self.fraction_used * self.system.mass
-            case SolutionComponentReference.fraction_used:
+            case SolutionPortion.fraction_used:
                 return self.mass / self.system.mass
+
+    @relation
+    def r3(self, solve_for):
+        """volume = fraction_used · volume of the referenced solution"""
+        # A solution is homogeneous, so the part used is the same by mass and by
+        # volume. Only the measured volume counts: volumes before mixing do not add
+        # up to the volume of the solution.
+        match solve_for:
+            case SolutionPortion.volume:
+                return self.fraction_used * self.system.measured_volume
+            case SolutionPortion.fraction_used:
+                return self.volume / self.system.measured_volume
 
     def contributions(self) -> list[SolutionComponent]:
         """
         A portion is not one substance: it contributes each solvent and solute of the
-        referenced solution, as the scaled copies in `substances`, so that the
+        referenced solution, as the scaled copies in `contents`, so that the
         relations derive their values in this solution on these copies. None while
         the part used is not known.
         """
-        return list(self.substances)
+        return list(self.contents)
 
-    def substances_brought(self) -> list[SolutionComponent]:
+    def populate_contents(self) -> None:
         """
-        Copies of the contributions of the referenced solution, scaled to the part
-        used; empty if that part, or the part used of a portion inside the referenced
-        solution, is not known. Their values in the referenced solution, e.g. its
-        molarity, are left out: in this solution they are derived anew.
+        Fills `contents` with copies of the contributions of the referenced solution,
+        scaled to the part used; empty if that part, or the part used of a portion
+        inside the referenced solution, is not known. Their values in the referenced
+        solution, e.g. its molarity, are left out: in this solution they are derived
+        anew.
         """
-        if self.fraction_used is None:
-            return []
-        try:
-            contributions = self.system.contributions()
-        except NotApplicable:
-            return []
+        if self.fraction_used is None or self.system.parts_not_known():
+            self.contents = []
+            return
         copies = []
-        for substance in contributions:
+        for substance in self.system.contributions():
             copy = substance.m_copy(deep=True)
             for name in ['mass', 'volume', 'amount_of_substance']:
                 value = getattr(copy, name)
@@ -1138,13 +1158,13 @@ class SolutionComponentReference(SystemComponent, BaseSolutionComponent):
                 setattr(copy, name, None)
             copy.molar_concentration = None
             copies.append(copy)
-        return copies
+        self.contents = copies
 
     def normalize(self, archive: 'EntryArchive', logger: 'BoundLogger') -> None:
         """
         Takes the name of the referenced solution if none is given, derives the
         missing mass, volume and `fraction_used` from the referenced solution, and
-        lists the substances of the part used in `substances`. Entered values are never
+        lists the substances of the part used in `contents`. Entered values are never
         changed.
 
         Args:
@@ -1162,8 +1182,20 @@ class SolutionComponentReference(SystemComponent, BaseSolutionComponent):
                 logger.warning(
                     f'More of "{self.name}" is used than the solution contains.'
                 )
-            self.substances = self.substances_brought()
+            self.populate_contents()
         super().normalize(archive, logger)
+
+
+class SolutionComponentReference(SolutionPortion):
+    """
+    The name of `SolutionPortion` up to version 1.0.7, kept so that saved entries
+    still load and are derived as before.
+    """
+
+    m_def = Section(
+        description='Deprecated: use `SolutionPortion`.',
+        deprecated='Use `SolutionPortion` instead.',
+    )
 
 
 class SolutionPreparationStep(ProcessStep):
@@ -1278,7 +1310,7 @@ class AddSolutionComponent(SolutionPreparationStep):
                     self.name = f'Add {self.solution_component.component_role}'
         elif (
             self.solution_component
-            and isinstance(self.solution_component, SolutionComponentReference)
+            and isinstance(self.solution_component, SolutionPortion)
             and self.solution_component.system
         ):
             solution = self.solution_component.system

@@ -153,7 +153,7 @@ class Solution(CompositeSystem, EntryData):
     components: list[
         Union(
             SolutionComponent,
-            SolutionComponentReference,
+            SolutionPortion,
         )
     ]
     solution_storage: SolutionStorage
@@ -204,7 +204,7 @@ The _components_ sub-section, inherited from `CompositeSystem` and re-defined, i
 a list of components used in the solution. A component can either nest a
 sub-section describing its composition, or be another `Solution` entry connected
 via reference. These options are handled by `SolutionComponent` and
-`SolutionComponentReference` sections respectively.
+`SolutionPortion` sections respectively.
 
 __`SolutionComponent`__ extends `PureSubstanceComponent`. The _pure_substance_
 sub-section specifies the chemical compound and is looked up in PubChem from
@@ -292,30 +292,35 @@ enter _molarity_ instead. Its _measured_concentration_ can no longer be entered;
 saved value serves as the molarity if that is empty. Its _calculated_concentration_ is no longer filled; saved values of
 existing entries are kept.
 
-__`SolutionComponentReference`__ makes a reference to another `Solution` entry and
+__`SolutionPortion`__ makes a reference to another `Solution` entry and
 specifies the portion of it that is used. The referenced solution stays one component
 of the new solution; it is not dissolved into its substances. Its solvents and
-solutes are listed in _substances_, scaled to the part used, each with its
+solutes are listed in _contents_, scaled to the part used, each with its
 contribution to the new solution, e.g. 2 g of sodium chloride from a fifth of a stock
-solution with 10 g.
+solution with 10 g. Up to version 1.0.7 it was called `SolutionComponentReference`;
+that name is deprecated and kept, so saved entries still load and are derived as
+before.
 
 ```py
-class SolutionComponentReference(SystemComponent):
+class SolutionPortion(SystemComponent):
     system: Solution
     volume: float
     mass: float
     fraction_used: float
-    substances: list[SolutionComponent]  # derived
+    contents: list[SolutionComponent]  # derived
 ```
 
-_fraction_used_ is the part of the referenced solution in the portion. It follows from
-the mass of the portion and the mass of the referenced solution; a volume of the
-portion is converted to a mass with the density of the referenced solution:
+_fraction_used_ is the part of the referenced solution in the portion. A solution is
+homogeneous, so the part is the same by mass and by volume: it follows from the mass
+of the portion and the mass of the referenced solution, or from the volume of the
+portion and the _measured_volume_ of the referenced solution. The volume before
+mixing, _calculated_volume_, is not used, as volumes do not add up on mixing.
 
-| Relation of `SolutionComponentReference` | Equation |
+| Relation of `SolutionPortion` | Equation |
 | --- | --- |
 | r1 | _mass_ = _density_ of the referenced solution · _volume_ |
 | r2 | _mass_ = _fraction_used_ · _mass_ of the referenced solution |
+| r3 | _volume_ = _fraction_used_ · _measured_volume_ of the referenced solution |
 
 Pouring or pipetting into another vessel never transfers all of a solution, so enter
 the measured mass or volume of the portion. If the other components were added to the referenced
@@ -352,7 +357,7 @@ The generated `Solution` entry picks its name from _solution_name_, if specified
 Otherwise, it will be uniquely named as `"unnamed_solution_{i}"`, where `i` will be an
 integer starting from 0. Currently, the following `SolutionPreparationStep` are defined:
 
-- `AddSolutionComponent`: Adds a `SolutionComponent` or `SolutionComponentReference` to
+- `AddSolutionComponent`: Adds a `SolutionComponent` or `SolutionPortion` to
 _components_ list of the generated `Solution` entry. It also contains a sub-section
 `measurement` which can be used to specify the methodology used for measuring the
 component like pipetting and scaling.
@@ -360,7 +365,7 @@ component like pipetting and scaling.
 class AddSolutionComponent(SolutionPreparationStep):
     solution_component: Union(
         SolutionComponent,
-        SolutionComponentReference,
+        SolutionPortion,
     )
     measurement: MeasurementMethodology
 ```
