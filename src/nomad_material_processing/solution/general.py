@@ -38,15 +38,13 @@ from nomad_material_processing.relations import (
     relation,
 )
 from nomad_material_processing.solution.utils import (
+    components_left_out_of_mass_up_to_v1_0_7,
     create_archive,
     create_unique_filename,
     inverse_of_fraction,
-)
-from nomad_material_processing.utils import (
-    components_left_out_of_mass_up_to_v1_0_7,
     molar_mass_of,
-    total,
 )
+from nomad_material_processing.utils import total
 
 if TYPE_CHECKING:
     from nomad.datamodel import EntryArchive

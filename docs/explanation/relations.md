@@ -15,9 +15,14 @@ inconsistency is detected, all quantities accessed by the relations of the sctio
 
 A relation is a method of the section, marked with the decorator `@relation`. In this
 plugin relations are named `r1`, `r2`, … in the order of the class; the name itself
-has no meaning. The method receives the definition of the quantity to solve for and
-returns its value; it never writes anything. Its docstring is the equation, which is
-used in warnings.
+has no meaning. We recommend this convention: the short names are unlikely to clash
+with a quantity or sub-section, and a subclass replaces or switches off a relation by
+defining a method of the same name (see [Inheritance](#inheritance)). A quantity of
+the same name, e.g. in an uploaded schema, would leave the relation in place but hide
+it as an attribute, so `self.r1` and `super().r1` no longer reach it.
+
+The method receives the definition of the quantity to solve for and returns its value;
+it never writes anything. Its docstring is the equation, which is used in warnings.
 
 ```py
 from nomad_material_processing.relations import relation
@@ -45,7 +50,10 @@ Rules:
   also match in a subclass that redefines the quantity, and for a quantity the class
   inherits. A label of another form, or one that is not a quantity of the section,
   raises a `ValueError`.
-- **Missing inputs need no checks.** `TypeError` and `ZeroDivisionError` are handled on derivation.
+- **Missing inputs need no checks.** `TypeError` and `ArithmeticError` (a division by
+  zero, an overflow) are handled on derivation. A result that is NaN, infinite or
+  complex, e.g. from an entered infinity or the square root of a negative number, is
+  not set either.
 - **A relation that does not apply raises `NotApplicable`**: For example:
 
   ```py
@@ -74,6 +82,25 @@ Rules:
   it does not affect the order.
   **Note that whenever at least one relation in a section is not satified, all relations of this section (or if defined the relation group) are treated as 'inconsistent' and the population is reset to user input with a warning if set in log_events (default is yes)**
 
+### Inheritance
+
+Relations are inherited like Python methods, with one exception: only methods can
+replace a relation. A quantity, sub-section or property of the same name, e.g. from
+an uploaded schema, leaves the relation as it is. Python, and so the NOMAD metainfo,
+would let it hide the method without an error.
+
+| A subclass … | Result |
+| --- | --- |
+| does not define the name | It inherits the relation. |
+| defines a new relation | Both the inherited and the new relations apply. |
+| defines a relation of the same name | It replaces the relation of its base, including `rtol`, `atol` and `group`; `super().r1(solve_for)` calls the base relation. |
+| defines a plain method of the same name, i.e. without `@relation` | The relation is switched off, without an error, as Python replaces a method. |
+| defines a quantity, sub-section or property of the same name | **The relation still applies** (unlike Python). |
+| has several bases that define the name | The first in the method resolution order wins. |
+
+The `case` labels of an inherited relation may name the base class, e.g.
+`case Square.area:`; they still match in the subclass.
+
 ## What `derive_values` does
 
 `derive_values` fills in the empty quantities of a section that its relations can
@@ -95,7 +122,7 @@ Its arguments:
 | `entered` | The names of the quantities the user entered, taken with `populated(self)` before anything is written. Only these values are kept when values disagree. With a list of sections, a list of such sets. |
 | `logger` | The logger of `normalize`; optional. |
 | `group` | Apply only the relations of this group; all relations if `None`. |
-| `log_events` | The events to log; by default `('disagreement',)`. See [Logging](#logging). |
+| `log_events` | The events to log; by default `('disagreement', 'not_finite')`. See [Logging](#logging). |
 
 In detail, its behaviour is two steps:
 
@@ -127,8 +154,8 @@ narrow relation is then only checked against that value.
 ## Logging
 
 `derive_values` logs the events named in `log_events` if the caller passes a
-`logger`. By default it logs only `'disagreement'`; pass `log_events=()` to log
-nothing:
+`logger`. By default it logs only `'disagreement'` and `'not_finite'`; pass
+`log_events=()` to log nothing:
 
 | Event | Level | Message (example) |
 | --- | --- | --- |
@@ -136,6 +163,7 @@ nothing:
 | `'deviation'` | info | `Values of "X" differ within the tolerance of their relations: m = ρ · V is off by 0.3 %, tolerance 2.5 %.` |
 | `'derived'` | info | `Derived values of "Rectangle": height = 3 m (A = w · h).` |
 | `'not_derived'` | info | `Values of "Rectangle" that cannot be derived: area, height.` |
+| `'not_finite'` | warning | `Values of "Rectangle" that are not finite numbers: area. No values were derived from them.` |
 
 A disagreement is reported in one message per section. It names each equation that
 does not hold, compared on its first quantity, and the values other relations derived

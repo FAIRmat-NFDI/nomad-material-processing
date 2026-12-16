@@ -41,10 +41,21 @@ can solve for; only these does `derive_values` fill in:
 
 An input that is `None` makes a relation not computable: Python raises a `TypeError`
 for `None * ...`, which `derive_values` catches, so relations need no checks for
-missing values. A relation that reads another section that may be missing, e.g. the
-solution a component is in, raises `NotApplicable` without it: `None.attribute`
-would raise an `AttributeError`, which is not caught, because a misspelt name raises
-it too.
+missing values. The same holds for an overflow and for a result that is NaN,
+infinite or complex. A relation that reads another section that may be missing,
+e.g. the solution a component is in, raises `NotApplicable` without it:
+`None.attribute` would raise an `AttributeError`, which is not caught, because a
+misspelt name raises it too.
+
+Safety in production:
+
+- No user input is run as code: `ast` only reads the source of relations on import.
+  Uploaded (YAML) schemas cannot define methods, so they cannot add relations.
+- Names for `getattr` and `setattr` come from the `case` labels, checked against
+  the section; user data only supplies values.
+- Every loop is bounded (one pass per derivation option at most) and nothing is
+  called recursively. The number of relation calls grows with the square of the
+  number of options, e.g. of the components of a solution.
 
 The file reads from top to bottom:
 
@@ -58,6 +69,8 @@ import ast
 import inspect
 import textwrap
 from typing import TYPE_CHECKING
+
+import numpy as np
 
 from nomad_material_processing.utils import RTOL
 
@@ -191,6 +204,8 @@ LOG_EVENTS = {
     'derived': 'info',
     # A quantity stays empty because the inputs of its relations are missing.
     'not_derived': 'info',
+    # An entered value is NaN or infinite: nothing is derived from it.
+    'not_finite': 'warning',
 }
 
 
@@ -199,7 +214,7 @@ def derive_values(
     entered,
     logger: 'BoundLogger' = None,
     group: str | None = None,
-    log_events=('disagreement',),
+    log_events=('disagreement', 'not_finite'),
 ) -> None:
     """
     Applies the relations (of `group`, if given) of one section and its set of
@@ -215,10 +230,10 @@ def derive_values(
        in its entered set is unset.
 
     The events named in `log_events` are logged if a `logger` is given; see
-    `LOG_EVENTS`. By default only disagreements, which the user should see: they are
-    why derived values stay empty. A disagreement is reported in one message per
-    section, naming the equations that do not hold and the values other relations
-    derived for them.
+    `LOG_EVENTS`. By default only disagreements and non-finite values: they are why
+    derived values stay empty. A disagreement is
+    reported in one message per section, naming the equations that do not hold and
+    the values other relations derived for them.
     """
     unknown = set(log_events) - set(LOG_EVENTS)
     if unknown:
@@ -304,7 +319,7 @@ def _deviation(section, relation) -> float | None:
     name = relation.quantities[0]
     value = getattr(section, name)
     expected = _try_derivation_of_value_from_relation(section, relation, name)
-    if expected is None:
+    if expected is None or not _is_finite(value):
         return None
     if value == expected:
         return 0.0
@@ -335,6 +350,19 @@ def _log_messages(
         ]
         return f'{text} ({", ".join(from_others)})' if from_others else text
 
+    messages = {}
+    # Only entered values can be non-finite.
+    if not_finite := {
+        name
+        for relation in relations
+        for name in relation.quantities
+        if getattr(section, name) is not None and not _is_finite(getattr(section, name))
+    }:
+        messages['not_finite'] = (
+            f'Values of "{label}" that are not finite numbers: '
+            f'{", ".join(sorted(not_finite))}. No values were derived from them.'
+        )
+
     if disagreeing := [
         relation
         for relation, deviation in deviations.items()
@@ -345,13 +373,13 @@ def _log_messages(
             f'{name}={_format(getattr(section, name))}'
             for name in sorted(entered & quantities)
         )
-        return {
-            'disagreement': f'The entered values of "{label}" do not agree: '
+        messages['disagreement'] = (
+            f'The entered values of "{label}" do not agree: '
             f'{"; ".join(map(described, disagreeing))}. Entered: {values}. '
             'No values were derived.'
-        }
+        )
+        return messages
 
-    messages = {}
     if deviating := [
         relation for relation, deviation in deviations.items() if deviation > RTOL
     ]:
@@ -383,7 +411,8 @@ def _try_derivation_of_value_from_relation(section, relation, solve_for):
     definition = section.m_def.all_quantities[solve_for]
     try:
         value = relation(section, _SolveFor(definition))
-    except (TypeError, ZeroDivisionError, NotApplicable):
+    except (TypeError, ArithmeticError, NotApplicable):
+        # ArithmeticError: division by zero or overflow.
         return None
     if value is None:
         # Every quantity asked for has its `case`, so a missing `return` is a bug.
@@ -396,7 +425,18 @@ def _try_derivation_of_value_from_relation(section, relation, solve_for):
         # it would store 2 for 0.002. Raises a `DimensionalityError` for a value that
         # is not unitless.
         value = value.to('').magnitude
+    if not _is_finite(value):
+        return None
     return value
+
+
+def _is_finite(value) -> bool:
+    """False for NaN, infinity and complex numbers."""
+    magnitude = getattr(value, 'magnitude', value)
+    try:
+        return bool(np.isrealobj(magnitude) and np.all(np.isfinite(magnitude)))
+    except TypeError:
+        return True  # not a number, e.g. a string
 
 
 class _SolveFor:
