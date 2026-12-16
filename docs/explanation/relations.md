@@ -171,9 +171,6 @@ def normalize(self, archive, logger):
   value.
 - A value that is derived by other means, e.g. the molar mass from PubChem, is set
   after `entered` is taken and before `derive_values`, so it counts as derived.
-- The default `log_events` reports contradictions, which the user should see: they
-  are why derived values stay empty. Missing values are the normal state of an
-  entry that is being filled in, so `'not_derived'` is left out.
 
 In this plugin, `SolutionComponent` derives its mass, volume, density and amount of
 substance this way, and `Solution` its mass, density and volume; the relations of

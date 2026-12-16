@@ -115,8 +115,9 @@ class MolarConcentration(ArchiveSection):
         Deprecated: no longer filled; saved values of existing entries are kept. It was
         the amount of substance of the component divided by `measured_volume` of the
         solution, else by `calculated_volume` (the sum of the volumes of the components
-        before mixing). See `molarity` for the amount per volume of the final solution
-        and `amount_per_solvent_volume` for the amount per volume of the solvents.
+        before mixing). See `molarity` for the amount per volume of the solution after
+        mixing and `amount_per_solvent_volume` for the amount per volume of the
+        solvents.
         """,
         a_eln=ELNAnnotation(
             defaultDisplayUnit='mol / liter',
@@ -242,7 +243,7 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
                     'mole_fraction',
                     'solute_mole_fraction',
                     'mass_fraction',
-                    # in the final solution
+                    # after mixing
                     'molarity',
                     'mass_concentration',
                 ],
@@ -272,7 +273,7 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
         Invariant (before and after mixing): the mass of the component as added,
         without the container. Entered, or derived from `volume` and `density`, or from
         `amount_of_substance` and the molar mass (see `molar_mass`), or from a
-        concentration or fraction in the final solution. An entered value is never
+        concentration or fraction in the solution. An entered value is never
         replaced.
         """,
         a_eln=ELNAnnotation(
@@ -288,7 +289,7 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
         description="""
         Invariant (before and after mixing): the amount of substance of the component
         as added. Entered, or derived from `mass` and the molar mass (see
-        `molar_mass`), or from a concentration or fraction in the final solution.
+        `molar_mass`), or from a concentration or fraction in the solution.
         """,
         a_eln=ELNAnnotation(
             component='NumberEditQuantity',
@@ -330,8 +331,8 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
     molarity = Quantity(
         type=float,
         description="""
-        In the final solution: the amount of substance of the component per volume of
-        the solution after mixing. Entered, or derived from `amount_of_substance` and
+        After mixing: the amount of substance of the component per volume of the
+        solution. Entered, or derived from `amount_of_substance` and
         the volume of the solution.
         """,
         a_eln=ELNAnnotation(
@@ -344,8 +345,8 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
     mass_concentration = Quantity(
         type=float,
         description="""
-        In the final solution: the mass of the component per volume of the solution
-        after mixing. Entered, or derived from `mass` and the volume of the solution.
+        After mixing: the mass of the component per volume of the solution. Entered,
+        or derived from `mass` and the volume of the solution.
         """,
         a_eln=ELNAnnotation(
             component='NumberEditQuantity',

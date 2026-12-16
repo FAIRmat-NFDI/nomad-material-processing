@@ -144,7 +144,8 @@ other `Solution` entries (`SolutionPortion`).
 `SolutionComponent` extends `PureSubstanceComponent`. The _pure_substance_
 sub-section specifies the chemical compound and is looked up in PubChem from
 _substance_name_. The component holds its values before mixing (as weighed or
-pipetted) and its values in the final solution (concentrations and fractions).
+pipetted), invariant values (e.g. masses and amounts) and values after mixing
+(concentrations per volume of the solution).
 
 ```py
 class SolutionComponent(PureSubstanceComponent):
@@ -152,19 +153,20 @@ class SolutionComponent(PureSubstanceComponent):
     # before mixing
     volume: float
     density: float
+    amount_per_solvent_volume: float  # solutes only
+    volume_fraction: float
+    solvent_volume_fraction: float  # solvents only
+    # invariant (before and after mixing)
     mass: float
     molar_mass: float
     amount_of_substance: float
-    # in the final solution
+    molality: float  # solutes only
+    mole_fraction: float
+    solute_mole_fraction: float  # solutes only
+    mass_fraction: float
+    # after mixing
     molarity: float
     mass_concentration: float
-    molality: float
-    amount_per_solvent_volume: float
-    mole_fraction: float
-    mass_fraction: float
-    volume_fraction: float
-    solvent_volume_fraction: float  # solvents only
-    solute_mole_fraction: float  # solutes only
     molar_concentration: MolarConcentration  # deprecated
 ```
 

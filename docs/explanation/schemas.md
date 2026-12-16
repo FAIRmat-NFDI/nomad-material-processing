@@ -168,10 +168,11 @@ they differ by at most 1 %, for example a weighed mass and the density times a
 pipetted volume. If they differ by more, all of them are kept, nothing is derived from
 them, and a warning gives the relative difference.
 
-Every quantity states in its description whether it refers to a component
-_before mixing_ (as weighed or pipetted), to the _final solution_ (concentrations and
-fractions), to the solution _after mixing_, or is _invariant_ (before and after
-mixing), e.g. masses and amounts of substance, which mixing does not change. Volumes
+Every quantity states in its description whether it holds _before mixing_ (as
+weighed or pipetted, e.g. volumes and volume fractions), _after mixing_ (e.g. the
+measured volume, the density of the solution and concentrations per volume of the
+solution), or is _invariant_ (before and after mixing, e.g. masses, amounts of
+substance and the fractions built from them, which mixing does not change). Volumes
 are not additive:
 _calculated_volume_ is the sum of the component volumes before mixing, derived anew
 in every normalization and only if every component has a volume, entered or derived; _measured_volume_ is the volume of the solution.
@@ -216,19 +217,20 @@ class SolutionComponent(PureSubstanceComponent):
     # before mixing
     volume: float
     density: float
+    amount_per_solvent_volume: float  # solutes only
+    volume_fraction: float
+    solvent_volume_fraction: float  # solvents only
+    # invariant (before and after mixing)
     mass: float
     molar_mass: float
     amount_of_substance: float
-    # in the final solution
+    molality: float  # solutes only
+    mole_fraction: float
+    solute_mole_fraction: float  # solutes only
+    mass_fraction: float
+    # after mixing
     molarity: float
     mass_concentration: float
-    molality: float
-    amount_per_solvent_volume: float
-    mole_fraction: float
-    mass_fraction: float
-    volume_fraction: float
-    solvent_volume_fraction: float  # solvents only
-    solute_mole_fraction: float  # solutes only
     molar_concentration: MolarConcentration  # deprecated
 ```
 
@@ -249,7 +251,7 @@ If PubChem does not find a substance, enter its molar mass: without it, mass and
 amount of substance are not converted into each other. Without a formula, it adds
 no elements to the elemental composition.
 
-The values in the final solution are the component's **contribution** to the
+The concentrations and fractions are the component's **contribution** to the
 solution: its own amount, mass or volume divided by the volume of the solution or the
 sums over all contributions. They equal the values of its substance if no other
 component brings the same substance. `Solution` derives them for all its components
