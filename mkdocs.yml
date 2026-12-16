@@ -10,6 +10,7 @@ nav:
   - Explanation:
     - Levels of Schema: explanation/levelsofschema.md
     - Schemas: explanation/schemas.md
+    - Relations: explanation/relations.md
   - How-To Guides:
     - Install this Plugin: how_to/install.md
     - Use this Plugin: how_to/use_this_plugin.md
