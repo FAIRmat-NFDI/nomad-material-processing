@@ -215,8 +215,8 @@ class BaseSolutionComponent(Component):
 
 class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
     """
-    A certain amount of a pure substance added to a solution and brings itself as a single
-    contribution to the solution.
+    A certain amount of a pure substance added to a solution and brings itself as a
+    single contribution to the solution.
     """
 
     m_def = Section(
@@ -666,7 +666,8 @@ class SolutionComponent(PureSubstanceComponent, BaseSolutionComponent):
             logger (BoundLogger): A structlog logger.
         """
         entered = populated(self)
-        # Checks for compatibility with deprecated versions up to 1.0.7: Can be dropped in the future.
+        # Checks for compatibility with deprecated versions up to 1.0.7: Can be dropped
+        # in the future.
         if self.substance_name and self.pure_substance is None:
             self.pure_substance = PubChemPureSubstanceSection(name=self.substance_name)
             self.pure_substance.normalize(archive, logger)
@@ -932,7 +933,13 @@ class Solution(CompositeSystem, EntryData):
         contributions_of_all_components = self.contributions()
         relations.derive_values(
             [self, *contributions_of_all_components],
-            [entered, *(populated(contribution) for contribution in contributions_of_all_components)],
+            [
+                entered,
+                *(
+                    populated(contribution)
+                    for contribution in contributions_of_all_components
+                ),
+            ],
             logger,
         )
 
