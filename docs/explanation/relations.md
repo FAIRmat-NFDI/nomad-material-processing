@@ -67,6 +67,9 @@ Rules:
   ```py
   @relation(rtol=1e-3, atol=1e-6 * ureg.mol)
   ```
+  Set `rtol` to how exact the relation is; it also decides the order in which
+  relations fill a quantity (see below). `atol` is only for values that can be zero;
+  it does not affect the order.
   **Note that whenever at least one relation in a section is not satified, all relations of this section (or if defined the relation group) are treated as 'inconsistent' and the population is reset to user input with a warning if set in log_events (default is yes)**
 
 ## What `derive_values` does
@@ -109,15 +112,15 @@ In detail, its behaviour is two steps:
   wrong, so any derived value may be affected.
 - **It logs different events if asked** (see below).
 
-A Note on the order of relations:
-
-The order of the relations matters when two of them can fill the same quantity: the
-first one fills it, and the other is checked against that value with its own
-tolerance. Define the relation with the narrower tolerance first. A value filled by a
-relation with a wide tolerance may be off by more than a narrow one allows, and the
-check then reports a disagreement that the other order avoids. The order is the order
-of definition in the class, base classes first; a relation whose inputs are derived
-later fills later, whatever its place.
+**The order of the relations.** When two relations can fill the same quantity, the
+first one fills it and the other is checked against that value with its own
+tolerance. A value from a relation with a wide tolerance may be off by more than a
+narrow one allows, and the check would then report a disagreement. So
+`derive_values` fills one quantity at a time, always with the relation of smallest
+`rtol` that can compute a value at that moment; relations with the same `rtol` keep
+their order of definition, base classes first. A wide relation fills only when no
+narrower one can, e.g. when the inputs of the narrow one are not yet known; the
+narrow relation is then only checked against that value.
 
 ## Logging
 

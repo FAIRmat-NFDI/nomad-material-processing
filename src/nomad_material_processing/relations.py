@@ -97,10 +97,12 @@ def relation(
     labels. Used as `@relation`, or as `@relation(group=..., rtol=..., atol=...)`.
 
     - `group`: lets `derive_values` apply the relations of one group only.
-    - `rtol`: the relative difference up to which values agree with the relation.
+    - `rtol`: the relative difference up to which values agree with the relation: how
+      exact the relation is. Relations with a smaller `rtol` fill a quantity first.
     - `atol`: the absolute difference up to which values agree, whatever their size,
       in the unit of the first quantity in the `case` labels, e.g. `1e-6 * ureg.mol`.
-      Needed for a quantity that can be zero, where any relative difference is large.
+      Only for a quantity that can be zero, where any relative difference is large;
+      it does not affect the order.
     """
 
     def mark(method):
@@ -204,8 +206,9 @@ def derive_values(
     entered names, or of a list of sections and a list of such sets, e.g. the
     components of a solution, whose mole fractions read each other's amounts:
 
-    1. Sets every empty quantity that a relation can compute, until none can be set.
-       A quantity that has a value is never changed.
+    1. Sets every empty quantity that a relation can compute, until none can be set,
+       one at a time and always with the relation of smallest `rtol` that can. A
+       quantity that has a value is never changed.
     2. Checks each relation whose quantities all have a value: it holds if the
        difference is within its `atol` or the relative difference within its `rtol`.
        If one does not hold, every quantity of the section's relations that is not
@@ -227,8 +230,7 @@ def derive_values(
     derivation_histories = [{} for _ in sections]
 
     # Step 1: fill in every empty quantity that a relation can compute. A filled value
-    # can make another relation computable, also in another section, so sweep until a
-    # sweep fills nothing.
+    # can make another relation computable, also in another section.
 
     derivation_options = [
         (section, relation, name, quantity_derivation_history)
@@ -239,19 +241,15 @@ def derive_values(
         for name in relation.quantities
     ]
 
-    # Each sweep but the last fills at least one quantity, and a filled quantity
-    # stays filled, so there are never more sweeps than options.
+    # Narrower tolerances first: a value from a relation with a wide tolerance can be
+    # off by more than a narrow one allows, which would then report a disagreement.
+    # The sort is stable, so relations with the same `rtol` keep their order.
+    derivation_options.sort(key=lambda option: option[1].rtol)
+    # Each pass fills one quantity and starts again from the top, so that the
+    # narrowest relation that can fill anything always fills next. A filled quantity
+    # stays filled, so there are never more passes than options.
     for _ in range(len(derivation_options)):
-        used_a_relation = False
-        for section, relation, name, quantity_derivation_history in derivation_options:
-            if getattr(section, name) is not None:
-                continue  # only fill in empty quantities
-            value = _try_derivation_of_value_from_relation(section, relation, name)
-            if value is not None:
-                setattr(section, name, value)
-                quantity_derivation_history[name] = relation
-                used_a_relation = True
-        if not used_a_relation:
+        if not _fill_first_computable(derivation_options):
             break
 
     # Step 2: per section, check the relations, report, and keep only the entered
@@ -276,6 +274,22 @@ def derive_values(
             if logger is not None and event in log_events:
                 # Each event is logged at the level given in LOG_EVENTS.
                 getattr(logger, LOG_EVENTS[event])(message)
+
+
+def _fill_first_computable(derivation_options) -> bool:
+    """
+    Fills the empty quantity of the first option whose relation can compute it, and
+    records the relation in the option's history. False if no option can.
+    """
+    for section, relation, name, quantity_derivation_history in derivation_options:
+        if getattr(section, name) is not None:
+            continue  # only fill in empty quantities
+        value = _try_derivation_of_value_from_relation(section, relation, name)
+        if value is not None:
+            setattr(section, name, value)
+            quantity_derivation_history[name] = relation
+            return True
+    return False
 
 
 def _deviation(section, relation) -> float | None:
