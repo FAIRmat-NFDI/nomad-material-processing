@@ -5,13 +5,15 @@ test_solution_portion.py):
 1. The values of a component.
 2. The totals of a solution.
 3. Concentrations and fractions, from the amounts and the other way round.
-4. Values that disagree are kept, with a warning.
+4. Values that disagree, or are not finite numbers, are kept, with a warning.
 5. Derived values follow an edit of the entered ones.
 6. Normalizing a saved solution again changes nothing.
 7. Entries saved by version 1.0.7 or earlier.
 
 Molar masses as in the PubChem mock (conftest.py), e.g. NaCl 58.44, PbI2 461.0 g/mol.
 """
+
+import math
 
 import pytest
 from nomad.client import normalize_all, parse
@@ -468,6 +470,26 @@ def test_concentrations_and_fractions(mock_pubchem, solution, expected):
             },
             id='solution: m ≠ ρ · V',
         ),
+        pytest.param(
+            # X's mass is rejected as in 'n ≠ m / M', so the solution has no mass
+            # summed from it; the volumes of both components still add up.
+            Solution(
+                components=[
+                    SolutionComponent(
+                        name='X',
+                        volume=X['volume'],
+                        density=X['density'],
+                        amount_of_substance=12 * ureg('mmol'),
+                        molar_mass=X['molar_mass'],
+                    ),
+                    SolutionComponent(
+                        name='Y', volume=1 * ureg('mL'), density=1 * ureg('g/mL')
+                    ),
+                ]
+            ),
+            {'mass': None, 'density': None, 'calculated_volume': 2 * ureg('mL')},
+            id='solution: no total from a rejected component mass',
+        ),
     ],
 )
 def test_disagreeing_values_are_kept_with_a_warning(mock_pubchem, data, expected):
@@ -477,6 +499,18 @@ def test_disagreeing_values_are_kept_with_a_warning(mock_pubchem, data, expected
     assert 'do not agree' in warning
     for name, value in expected.items():
         assert_value(getattr(result, name), value, name)
+
+
+def test_infinite_molar_mass_gives_no_amount_and_a_warning(mock_pubchem):
+    # 1 g / ∞ g/mol would be 0 mol, which looks like a valid amount.
+    result, warnings = normalized(
+        SolutionComponent(
+            name='X', mass=1 * ureg('g'), molar_mass=math.inf * ureg('g/mol')
+        )
+    )
+
+    assert result.amount_of_substance is None
+    assert any('not finite numbers: molar_mass' in w for w in warnings)
 
 
 # Test 5: derived values follow an edit

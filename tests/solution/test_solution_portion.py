@@ -3,7 +3,8 @@ Tests of portions of other solutions, and of the example files:
 
 1. The part used of a portion, and what it brings.
 2. Values in a solution made with a portion.
-3. Nothing is summed while the part used of a portion is not known.
+3. Nothing is summed while the part used of a portion is not known, also of a
+   portion in the solution a portion refers to.
 4. A portion larger than its solution is kept, with a warning.
 5. A portion adds the elements of the part used.
 6. The example files give the values stated in their header comments.
@@ -239,6 +240,38 @@ def test_no_sums_while_the_part_used_of_a_portion_is_not_known(mock_pubchem):
     assert water.mole_fraction is None
     assert result.solvent_volume is None
     assert any("The part used of 'Salt water' is not known" in w for w in warnings)
+
+
+def test_no_sums_while_a_portion_in_the_referenced_solution_is_not_known(
+    mock_pubchem,
+):
+    # Half of the intermediate is used, but how much salt water went into it was not
+    # noted, so what the half contains is not known either.
+    intermediate, _ = normalized(
+        Solution(
+            name='Intermediate',
+            measured_volume=10 * ureg('mL'),
+            components=[SolutionPortion(system=salt_water())],
+        )
+    )
+
+    result, warnings = normalized(
+        Solution(
+            components=[
+                SolutionPortion(system=intermediate, volume=5 * ureg('mL')),
+                SolutionComponent(
+                    substance_name='Water', mass=1 * ureg('g'), volume=1 * ureg('mL')
+                ),
+            ],
+        )
+    )
+
+    portion, water = result.components
+    assert portion.fraction_used == pytest.approx(0.5)
+    assert water.mass_fraction is None
+    assert water.volume_fraction is None
+    assert result.solvent_volume is None
+    assert any("The substances of 'Intermediate'" in w for w in warnings)
 
 
 # Test 4: a portion larger than its solution
