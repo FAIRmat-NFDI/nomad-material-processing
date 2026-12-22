@@ -139,6 +139,9 @@ In detail, its behaviour is two steps:
   section that is not in `entered`, for all relations of the section (of the group
   applied), not only those that disagree: it cannot tell which entered value is
   wrong, so any derived value may be affected.
+- **It does the same if a value of the section is not a finite number** (NaN or
+  infinity), also a value that no relation solves for: 1 g with a molar mass of ∞
+  g/mol would give 0 mol, which looks like a valid amount.
 - **It then unsets what was derived from the unset values,** also in other sections:
   each derived value whose relation can no longer compute it, or now gives another
   value because it reads other inputs when some are missing, e.g. the mass of a

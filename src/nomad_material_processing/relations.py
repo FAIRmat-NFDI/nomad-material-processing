@@ -74,6 +74,7 @@ import textwrap
 from typing import TYPE_CHECKING
 
 import numpy as np
+from nomad.metainfo import Reference
 
 from nomad_material_processing.utils import RTOL
 
@@ -248,12 +249,12 @@ def derive_values(
          single fill would not.
     2. Checks each relation whose quantities all have a value: it holds if the
        difference is within its `atol` or the relative difference within its `rtol`.
-       If one does not hold, every quantity of the section's relations that is not
-       in its entered set is unset, and so is every derived value, also in another
-       section, whose relation can no longer compute it or now gives another value,
-       e.g. the mass of a solution summed from a component mass that was unset. A
-       derived value thus always follows from entered values through relations
-       that hold.
+       If one does not hold, or a value of the section is not a finite number,
+       every quantity of the section's relations that is not in its entered set is
+       unset, and so is every derived value, also in another section, whose
+       relation can no longer compute it or now gives another value, e.g. the mass
+       of a solution summed from a component mass that was unset. A derived value
+       thus always follows from entered values through relations that hold.
 
     The events named in `log_events` are logged if a `logger` is given; see
     `LOG_EVENTS`. By default disagreements and non-finite values, which are why
@@ -308,12 +309,16 @@ def derive_values(
             for relation in relations
             if (deviation := _deviation(section, relation)) is not None
         }
+        not_finite = _not_finite_quantities(section)
         # Built before the reset below, because the messages name derived values.
         messages = _log_messages(
             section, relations, deviations, derivation_history, entered_values
         )
-        if any(deviation > relation.rtol for relation, deviation in deviations.items()):
-            # Its entered values disagree, so any of its derived values may be wrong.
+        if not_finite or any(
+            deviation > relation.rtol for relation, deviation in deviations.items()
+        ):
+            # Its entered values disagree or are not finite numbers, e.g. 1 g / ∞ g/mol
+            # gives 0 mol, so any of its derived values may be wrong.
             for name in derivable_quantities(section, group) - entered_values:
                 setattr(section, name, None)
             _unset_values_no_longer_derivable(derivation_history)
@@ -389,13 +394,7 @@ def _log_messages(
         return f'{text} ({", ".join(from_others)})' if from_others else text
 
     messages = {}
-    # Only entered values can be non-finite.
-    if not_finite := {
-        name
-        for relation in relations
-        for name in relation.quantities
-        if getattr(section, name) is not None and not _is_finite(getattr(section, name))
-    }:
+    if not_finite := _not_finite_quantities(section):
         messages['not_finite'] = (
             f'Values of "{label}" that are not finite numbers: '
             f'{", ".join(sorted(not_finite))}. No values were derived from them.'
@@ -492,6 +491,23 @@ def _try_derivation_of_value_from_relation(section, relation, solve_for):
     if not _is_finite(value):
         return None
     return value
+
+
+def _not_finite_quantities(section) -> set[str]:
+    """
+    The names of the quantities of `section` whose value is not a finite number, also
+    those that no relation solves for but some read, e.g. a molar mass. Only entered
+    values can be non-finite: a relation gives no such value.
+    """
+    return {
+        name
+        for name, quantity in section.m_def.all_quantities.items()
+        # A reference would load the referenced entry; it is no number anyway.
+        if not isinstance(quantity.type, Reference)
+        and quantity.derived is None
+        and section.m_is_set(quantity)
+        and not _is_finite(getattr(section, name))
+    }
 
 
 def _computed_from_other_inputs(value, again) -> bool:
