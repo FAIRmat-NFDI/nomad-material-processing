@@ -166,7 +166,8 @@ pipetted), _after mixing_, or is _invariant_ (masses, amounts and the fractions 
 from them). Volumes do not add up on mixing: _calculated_volume_ is the sum of the
 component volumes before mixing, _measured_volume_ the volume of the solution, which
 concentrations use. A mass and density that version 1.0.7 and earlier summed over only
-some components are removed and derived again.
+some components are removed and derived again. So is a density those versions computed
+from _calculated_volume_ when no volume was measured: it would make up a measured volume.
 
 | Relation of `Solution` | Equation |
 | --- | --- |

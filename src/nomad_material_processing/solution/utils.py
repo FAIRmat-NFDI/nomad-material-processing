@@ -95,6 +95,30 @@ def components_left_out_of_mass_up_to_v1_0_7(solution) -> list[str]:
     return left_out
 
 
+def density_from_volume_before_mixing_up_to_v1_0_7(solution) -> bool:
+    """
+    Versions up to 1.0.7 saved the density of a solution without a measured volume as
+    its mass divided by `calculated_volume`, the sum of the volumes the components had
+    before mixing. Later versions relate the density only to the measured volume, the
+    volume after mixing, so such a density would make up a measured volume. True if
+    no volume was measured and the saved density, mass and `calculated_volume` match
+    this formula; later versions save no such density.
+    """
+    import numpy as np
+
+    saved = [solution.mass, solution.density, solution.calculated_volume]
+    if solution.measured_volume is not None or any(value is None for value in saved):
+        return False
+    return bool(
+        np.isclose(
+            solution.density,
+            solution.mass / solution.calculated_volume,
+            rtol=RTOL,
+            atol=0,
+        )
+    )
+
+
 def get_reference(upload_id, entry_id):
     return f'../uploads/{upload_id}/archive/{entry_id}'
 

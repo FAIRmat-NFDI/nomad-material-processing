@@ -4,7 +4,8 @@ Tests of portions of other solutions, and of the example files:
 1. The part used of a portion, and what it brings.
 2. Values in a solution made with a portion.
 3. Nothing is summed while the part used of a portion is not known, also of a
-   portion in the solution a portion refers to.
+   portion in the solution a portion refers to, or while a portion refers to no
+   solution.
 4. A portion larger than its solution is kept, with a warning.
 5. A portion adds the elements of the part used.
 6. The example files give the values stated in their header comments.
@@ -272,6 +273,35 @@ def test_no_sums_while_a_portion_in_the_referenced_solution_is_not_known(
     assert water.volume_fraction is None
     assert result.solvent_volume is None
     assert any("The substances of 'Intermediate'" in w for w in warnings)
+
+
+def test_no_sums_from_saved_contents_of_a_portion_without_a_solution(mock_pubchem):
+    # The classic GUI saves the derived contents of a portion. Here the reference to
+    # the salt water was removed afterwards, so these contents are out of date.
+    result, warnings = normalized(
+        Solution(
+            components=[
+                SolutionComponent(
+                    substance_name='Water',
+                    mass=100 * ureg('g'),
+                    volume=100 * ureg('mL'),
+                ),
+                SolutionPortion(
+                    name='Salt water',
+                    fraction_used=0.1,
+                    contents=[
+                        SolutionComponent(substance_name='Water', mass=50 * ureg('g')),
+                    ],
+                ),
+            ],
+        )
+    )
+
+    water, portion = result.components
+    assert portion.contents == []
+    assert water.mass_fraction is None
+    assert result.mass is None
+    assert any("'Salt water' refers to no solution" in w for w in warnings)
 
 
 # Test 4: a portion larger than its solution

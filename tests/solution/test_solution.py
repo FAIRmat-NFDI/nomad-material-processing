@@ -599,11 +599,16 @@ def salt_water_saved_by_version_1_0_7(water_density=None):
     'data, expected',
     [
         pytest.param(
-            # Amounts converted with the exact mass, within 3 % of the molar mass.
+            # Amounts converted with the exact mass, within 3 % of the molar mass. The
+            # density was the mass over the volume before mixing; no volume after
+            # mixing is known, so there is none, and no molarity either.
             'tests/data/test_solution_legacy.archive.yaml',
             [
                 (1, 'mass', 10 * ureg('g')),
                 (1, 'amount_of_substance', 0.172537 * ureg('mol')),
+                (None, 'density', None),
+                (None, 'measured_volume', None),
+                (1, 'molarity', None),
             ],
             id='saved derived values',
         ),

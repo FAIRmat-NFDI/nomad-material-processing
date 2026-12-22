@@ -41,6 +41,7 @@ from nomad_material_processing.solution.utils import (
     components_left_out_of_mass_up_to_v1_0_7,
     create_archive,
     create_unique_filename,
+    density_from_volume_before_mixing_up_to_v1_0_7,
     inverse_of_fraction,
     molar_mass_of,
 )
@@ -915,6 +916,7 @@ class Solution(CompositeSystem, EntryData):
             logger (BoundLogger): A structlog logger.
         """
         self.remove_partial_mass_saved_up_to_v1_0_7(logger)
+        self.remove_density_from_volume_before_mixing_up_to_v1_0_7(logger)
         # Never entered, but saved: cleared so that it is derived again from the
         # current component volumes instead of being kept as an entered value.
         self.calculated_volume = None
@@ -978,6 +980,23 @@ class Solution(CompositeSystem, EntryData):
             'components allow it.'
         )
 
+    def remove_density_from_volume_before_mixing_up_to_v1_0_7(
+        self, logger: 'BoundLogger'
+    ) -> None:
+        """
+        Removes a density that versions up to 1.0.7 saved from the volume before
+        mixing (see `density_from_volume_before_mixing_up_to_v1_0_7`), so that it
+        does not make up a measured volume, and with it a molarity.
+        """
+        if not density_from_volume_before_mixing_up_to_v1_0_7(self):
+            return
+        self.density = None
+        logger.info(
+            f'The density of "{self.name}" saved by version 1.0.7 or earlier was its '
+            'mass over the volume of the components before mixing: removed. Enter '
+            'the measured volume of the solution to derive its density.'
+        )
+
     def contributions(self) -> list[SolutionComponent]:
         """
         The contributions of all components, i.e. every substance brought: each pure
@@ -1015,7 +1034,13 @@ class Solution(CompositeSystem, EntryData):
         """Warns about each portion whose substances are not known, with the reason."""
         for name in self.parts_not_known():
             portion = next(c for c in self.components if c.name == name)
-            if portion.fraction_used is None:
+            if not portion.system:
+                logger.warning(
+                    f'{name!r} refers to no solution: select the solution the '
+                    'portion was taken from. Its substances are left out of the '
+                    'values of the solution.'
+                )
+            elif portion.fraction_used is None:
                 logger.warning(
                     f'The part used of {name!r} is not known: enter the mass or '
                     'volume of the portion. Its substances are left out of the '
@@ -1085,6 +1110,7 @@ class SolutionPortion(SystemComponent, BaseSolutionComponent):
         solution, or from `fraction_used` and the mass of the referenced solution.
         """,
         a_eln=ELNAnnotation(
+            component='NumberEditQuantity',
             defaultDisplayUnit='gram',
             minValue=0,
         ),
@@ -1211,6 +1237,10 @@ class SolutionPortion(SystemComponent, BaseSolutionComponent):
                     f'More of "{self.name}" is used than the solution contains.'
                 )
             self.populate_contents()
+        else:
+            # Contents saved earlier, e.g. by the classic GUI, are out of date once
+            # the reference is removed.
+            self.contents = []
         super().normalize(archive, logger)
 
 
