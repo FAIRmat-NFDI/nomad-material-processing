@@ -206,9 +206,10 @@ class BaseSolutionComponent(Component):
         unit='liter',
     )
 
-    def contributions(self) -> list['SolutionComponent']:
+    def contributions(self) -> list['SolutionComponent'] | None:
         """
-        The pure substance contributions this component brings to the solution.
+        The pure substance contributions this component brings to the solution;
+        None if they are not known.
         """
         return []
 
@@ -943,13 +944,7 @@ class Solution(CompositeSystem, EntryData):
             logger,
         )
 
-        unknown = self.parts_not_known()
-        if unknown:
-            logger.warning(
-                f'The part used of {", ".join(f"{name!r}" for name in unknown)} '
-                'is not known: enter the mass or volume of the portion. Its '
-                'substances are left out of the values of the solution.'
-            )
+        self.warn_about_parts_not_known(logger)
 
         # Derived again by `CompositeSystem.normalize`, which fills it only when empty.
         self.elemental_composition = []
@@ -988,13 +983,13 @@ class Solution(CompositeSystem, EntryData):
         The contributions of all components, i.e. every substance brought: each pure
         component, and each substance of a portion of another solution (see
         `BaseSolutionComponent.contributions`). The relations of the components take
-        their sums from here. A portion whose part used is not known brings nothing
-        yet (see `parts_not_known`).
+        their sums from here. A portion whose substances are not known brings
+        nothing yet (see `parts_not_known`).
         """
         return [
             contribution
             for component in self.components
-            for contribution in component.contributions()
+            for contribution in component.contributions() or []
         ]
 
     def solvent_contributions(self) -> list[SolutionComponent]:
@@ -1006,13 +1001,33 @@ class Solution(CompositeSystem, EntryData):
         return [c for c in self.contributions() if c.component_role == 'Solute']
 
     def parts_not_known(self) -> list[str]:
-        """The names of the referenced solutions whose part used is not known."""
+        """
+        The names of the portions whose substances are not known: their part used is
+        not known, or that of a portion in the solution they refer to.
+        """
         return [
             component.name
             for component in self.components
-            if isinstance(component, SolutionPortion)
-            and component.fraction_used is None
+            if component.contributions() is None
         ]
+
+    def warn_about_parts_not_known(self, logger: 'BoundLogger') -> None:
+        """Warns about each portion whose substances are not known, with the reason."""
+        for name in self.parts_not_known():
+            portion = next(c for c in self.components if c.name == name)
+            if portion.fraction_used is None:
+                logger.warning(
+                    f'The part used of {name!r} is not known: enter the mass or '
+                    'volume of the portion. Its substances are left out of the '
+                    'values of the solution.'
+                )
+            else:
+                logger.warning(
+                    f'The substances of {name!r} are not known: it contains a '
+                    'portion whose part used is not known. Complete that solution '
+                    'and process it again. Its substances are left out of the '
+                    'values of the solution.'
+                )
 
 
 class SolutionReference(CompositeSystemReference):
@@ -1147,9 +1162,9 @@ class SolutionPortion(SystemComponent, BaseSolutionComponent):
         A portion is not one substance: it contributes each solvent and solute of the
         referenced solution, as the scaled copies in `contents`, so that the
         relations derive their values in this solution on these copies. None while
-        the part used is not known.
+        they are not known: `populate_contents` leaves `contents` empty then.
         """
-        return list(self.contents)
+        return list(self.contents) if self.contents else None
 
     def populate_contents(self) -> None:
         """
