@@ -953,7 +953,18 @@ class Solution(CompositeSystem, EntryData):
 
         # Derived again by `CompositeSystem.normalize`, which fills it only when empty.
         self.elemental_composition = []
+        # `CompositeSystem.normalize` also fills a single missing mass fraction as 1
+        # minus the others. Here a fraction is entered or follows from masses or a
+        # total, so the one it filled is removed again; otherwise it could also
+        # bring back a value unset because values disagree.
+        without_mass_fraction = [
+            component
+            for component in self.components
+            if component.mass_fraction is None
+        ]
         super().normalize(archive, logger)
+        for component in without_mass_fraction:
+            component.mass_fraction = None
 
     def remove_partial_mass_saved_up_to_v1_0_7(self, logger: 'BoundLogger') -> None:
         """
