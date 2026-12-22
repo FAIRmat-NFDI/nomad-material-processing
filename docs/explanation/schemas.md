@@ -142,14 +142,17 @@ by searching for: `"nomad_material_processing.solution.general"`
 _calculated_volume_, _solvent_volume_, _measured_volume_, _density_, and the
 sub-section _solution_storage_.
 
+The comments give the unit in which a quantity is stored; the ELN may show it in
+another one, e.g. a mass in g and a volume in mL.
+
 ```py
 class Solution(CompositeSystem, EntryData):
-    ph_value: float
-    mass: float
-    calculated_volume: float
-    solvent_volume: float
-    measured_volume: float  # alias: volume
-    density: float
+    ph_value: float  # dimensionless
+    mass: float  # kg
+    calculated_volume: float  # L
+    solvent_volume: float  # L
+    measured_volume: float  # L, alias: volume
+    density: float  # g/mL
     components: list[BaseSolutionComponent]  # SolutionComponent or SolutionPortion
     solution_storage: SolutionStorage
 ```
@@ -194,22 +197,22 @@ in PubChem from _substance_name_.
 class SolutionComponent(PureSubstanceComponent):
     component_role: Enum('Solvent', 'Solute')
     # before mixing
-    volume: float
-    density: float
-    amount_per_solvent_volume: float  # solutes only
-    volume_fraction: float
-    solvent_volume_fraction: float  # solvents only
+    volume: float  # L
+    density: float  # g/mL
+    amount_per_solvent_volume: float  # mol/L, solutes only
+    volume_fraction: float  # dimensionless
+    solvent_volume_fraction: float  # dimensionless, solvents only
     # invariant (before and after mixing)
-    mass: float
-    molar_mass: float
-    amount_of_substance: float
-    molality: float  # solutes only
-    mole_fraction: float
-    solute_mole_fraction: float  # solutes only
-    mass_fraction: float
+    mass: float  # kg
+    molar_mass: float  # g/mol
+    amount_of_substance: float  # mol
+    molality: float  # mol/kg, solutes only
+    mole_fraction: float  # dimensionless
+    solute_mole_fraction: float  # dimensionless, solutes only
+    mass_fraction: float  # dimensionless
     # after mixing
-    molarity: float
-    mass_concentration: float
+    molarity: float  # mol/L
+    mass_concentration: float  # g/L
     molar_concentration: MolarConcentration  # deprecated
 ```
 
@@ -266,9 +269,9 @@ still loads as an alias to the same class.
 ```py
 class SolutionPortion(SystemComponent):
     system: Solution
-    volume: float
-    mass: float
-    fraction_used: float
+    volume: float  # L
+    mass: float  # kg
+    fraction_used: float  # dimensionless
     contents: list[SolutionComponent]  # derived
 ```
 
