@@ -13,8 +13,7 @@ permissions:
   contents: read
 
 env:
-  UV_VERSION: 0.9
-  UV_SYSTEM_PYTHON: true
+  UV_VERSION: "0.9"
 
 jobs:
   test:
@@ -25,15 +24,12 @@ jobs:
       matrix:
         python_version: ["3.10", "3.11", "3.12"]
     steps:
-    - uses: actions/checkout@v7
-    - name: Install uv
-      uses: astral-sh/setup-uv@v10.1.0
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+    - name: Install uv and set up Python ${{ matrix.python_version }}
+      uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
       with:
-          version: ${{ env.UV_VERSION }}
-    - name: Set up Python ${{matrix.python_version}}
-      uses: actions/setup-python@v5
-      with:
-        python-version: ${{matrix.python_version}}
+        version: ${{ env.UV_VERSION }}
+        python-version: ${{ matrix.python_version }}
     - name: Install dependencies
       run: |
         uv sync --all-extras
@@ -50,7 +46,6 @@ jobs:
   ruff-linting:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/ruff-action@v4.1.0
-      - run: ruff check .
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/ruff-action@278981a28ce3188b1e39527901f38254bf3aac89 # v4.1.0
       - run: ruff format --check .
