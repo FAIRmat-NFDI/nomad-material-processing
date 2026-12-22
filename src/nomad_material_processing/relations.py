@@ -249,7 +249,11 @@ def derive_values(
     2. Checks each relation whose quantities all have a value: it holds if the
        difference is within its `atol` or the relative difference within its `rtol`.
        If one does not hold, every quantity of the section's relations that is not
-       in its entered set is unset.
+       in its entered set is unset, and so is every derived value, also in another
+       section, whose relation can no longer compute it or now gives another value,
+       e.g. the mass of a solution summed from a component mass that was unset. A
+       derived value thus always follows from entered values through relations
+       that hold.
 
     The events named in `log_events` are logged if a `logger` is given; see
     `LOG_EVENTS`. By default disagreements and non-finite values, which are why
@@ -263,17 +267,17 @@ def derive_values(
     if hasattr(sections, 'm_def'):
         sections, entered = [sections], [entered]
     section_relations = [_relations_of(section, group) for section in sections]
-    # Per section, the relation that set each derived value, by name.
-    derivation_histories = [{} for _ in sections]
+    # The relation that set each derived value, by section and quantity name, in the
+    # order of filling (a dict keeps the order of insertion). Written in step 1 only;
+    # a value recorded here that is empty later was unset in step 2.
+    derivation_history = {}
 
     # Step 1: fill in every empty quantity that a relation can compute. A filled value
     # can make another relation computable, also in another section.
 
     derivation_options = [
-        (section, relation, name, quantity_derivation_history)
-        for section, relations, quantity_derivation_history in zip(
-            sections, section_relations, derivation_histories
-        )
+        (section, relation, name)
+        for section, relations in zip(sections, section_relations)
         for relation in relations
         for name in relation.quantities
     ]
@@ -286,7 +290,7 @@ def derive_values(
     # Each pass fills at least one quantity, which stays filled, so there are never
     # more passes than options.
     for _ in range(len(derivation_options)):
-        if not _fill_computable(derivation_options, multi_fill):
+        if not _fill_computable(derivation_options, multi_fill, derivation_history):
             break
     if multi_fill and logger is not None and 'multi_fill' in log_events:
         logger.info(
@@ -298,9 +302,7 @@ def derive_values(
 
     # Step 2: per section, check the relations, report, and keep only the entered
     # values if one does not hold. The messages come first: they name derived values.
-    for section, relations, quantity_derivation_history, entered_values in zip(
-        sections, section_relations, derivation_histories, entered
-    ):
+    for section, relations, entered_values in zip(sections, section_relations, entered):
         deviations = {
             relation: deviation
             for relation in relations
@@ -308,33 +310,34 @@ def derive_values(
         }
         # Built before the reset below, because the messages name derived values.
         messages = _log_messages(
-            section, relations, deviations, quantity_derivation_history, entered_values
+            section, relations, deviations, derivation_history, entered_values
         )
         if any(deviation > relation.rtol for relation, deviation in deviations.items()):
-            # If one deviation is detected, reset all derived quantities.
+            # Its entered values disagree, so any of its derived values may be wrong.
             for name in derivable_quantities(section, group) - entered_values:
                 setattr(section, name, None)
+            _unset_values_no_longer_derivable(derivation_history)
         for event, message in messages.items():
             if logger is not None and event in log_events:
                 # Each event is logged at the level given in LOG_EVENTS.
                 getattr(logger, LOG_EVENTS[event])(message)
 
 
-def _fill_computable(derivation_options, multi_fill: bool) -> bool:
+def _fill_computable(derivation_options, multi_fill: bool, derivation_history) -> bool:
     """
     Fills the empty quantities whose relation can compute them, in the order of the
-    options, and records the relation in the option's history. Without `multi_fill`
+    options, and records the relation in `derivation_history`. Without `multi_fill`
     only the first one, so that the next pass starts again with the narrowest
     relation. False if no option can.
     """
     filled = False
-    for section, relation, name, quantity_derivation_history in derivation_options:
+    for section, relation, name in derivation_options:
         if getattr(section, name) is not None:
             continue  # only fill in empty quantities
         value = _try_derivation_of_value_from_relation(section, relation, name)
         if value is not None:
             setattr(section, name, value)
-            quantity_derivation_history[name] = relation
+            derivation_history[section, name] = relation
             if not multi_fill:
                 return True
             filled = True
@@ -366,7 +369,7 @@ def _deviation(section, relation) -> float | None:
 
 
 def _log_messages(
-    section, relations, deviations, quantity_derivation_history, entered
+    section, relations, deviations, derivation_history, entered
 ) -> dict[str, str]:
     """The messages about one section, by event of `LOG_EVENTS`."""
     label = _label(section)
@@ -380,7 +383,8 @@ def _log_messages(
         from_others = [
             f'{name} = {_format(getattr(section, name))} from {_equation(source)}'
             for name in relation.quantities
-            if (source := quantity_derivation_history.get(name)) not in {None, relation}
+            if (source := derivation_history.get((section, name)))
+            not in {None, relation}
         ]
         return f'{text} ({", ".join(from_others)})' if from_others else text
 
@@ -421,10 +425,16 @@ def _log_messages(
             f'Values of "{label}" differ within the tolerance of their relations: '
             f'{"; ".join(map(described, deviating))}.'
         )
-    if quantity_derivation_history:
+    # Without the values unset since step 1, when another section disagreed.
+    if derived_names := sorted(
+        name
+        for each_section, name in derivation_history
+        if each_section is section and getattr(section, name) is not None
+    ):
         derived = ', '.join(
-            f'{name} = {_format(getattr(section, name))} ({_equation(relation)})'
-            for name, relation in sorted(quantity_derivation_history.items())
+            f'{name} = {_format(getattr(section, name))} '
+            f'({_equation(derivation_history[section, name])})'
+            for name in derived_names
         )
         messages['derived'] = f'Derived values of "{label}": {derived}.'
     if missing := {
@@ -440,6 +450,26 @@ def _log_messages(
 
 
 # 4. Helpers
+def _unset_values_no_longer_derivable(derivation_history) -> None:
+    """
+    Unsets every derived value whose relation, the one that set it, can no longer
+    compute it or now gives another value, e.g. the mass of a solution summed from a
+    component mass that was unset.
+    """
+    # One pass in the order of filling is enough: a value was computed from values
+    # filled before it, so its inputs are already unset or kept when it is reached.
+    for (section, name), relation in derivation_history.items():
+        value = getattr(section, name)
+        if value is None:
+            continue  # never kept or unset earlier
+        again = _try_derivation_of_value_from_relation(section, relation, name)
+        # Inputs were only unset since, so a relation gives the same value again,
+        # unless it reads other inputs when some are missing, e.g. "the first
+        # solvent with a volume and a fraction".
+        if again is None or _computed_from_other_inputs(value, again):
+            setattr(section, name, None)
+
+
 def _try_derivation_of_value_from_relation(section, relation, solve_for):
     """The value of `solve_for` from `relation`, `None` if not computable."""
     definition = section.m_def.all_quantities[solve_for]
@@ -462,6 +492,16 @@ def _try_derivation_of_value_from_relation(section, relation, solve_for):
     if not _is_finite(value):
         return None
     return value
+
+
+def _computed_from_other_inputs(value, again) -> bool:
+    """
+    Whether a value computed again by the same relation differs by more than
+    rounding (`RTOL`): the relation then read other inputs than when it filled it.
+    """
+    if value == again:
+        return False
+    return float(abs(value - again) / max(abs(value), abs(again))) > RTOL
 
 
 def _is_finite(value) -> bool:

@@ -139,6 +139,12 @@ In detail, its behaviour is two steps:
   section that is not in `entered`, for all relations of the section (of the group
   applied), not only those that disagree: it cannot tell which entered value is
   wrong, so any derived value may be affected.
+- **It then unsets what was derived from the unset values,** also in other sections:
+  each derived value whose relation can no longer compute it, or now gives another
+  value because it reads other inputs when some are missing, e.g. the mass of a
+  solution summed from a component mass that was unset. Values that do not depend on
+  an unset value stay, also those derived from the entered values of the section that
+  disagrees.
 - **It logs different events if asked** (see below).
 
 **The order of the relations.** When two relations can fill the same quantity, the
