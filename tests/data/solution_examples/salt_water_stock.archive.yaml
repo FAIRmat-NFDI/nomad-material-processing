@@ -1,0 +1,20 @@
+# A stock solution entered by weighing: masses of both components and the measured
+# volume of the solution. Expected after processing: mass 510 g, density 1.02 g/mL,
+# NaCl molarity 0.342 mol/L, mass fraction 1.96 %, water volume 500 mL.
+# Units as stored: mass in kg, volume in L, density in g/mL.
+data:
+  m_def: nomad_material_processing.solution.general.Solution
+  name: Salt water stock
+  measured_volume: 0.5
+  components:
+  - m_def: nomad_material_processing.solution.general.SolutionComponent
+    name: Water
+    substance_name: Water
+    component_role: Solvent
+    mass: 0.5
+    density: 1.0
+  - m_def: nomad_material_processing.solution.general.SolutionComponent
+    name: Sodium chloride
+    substance_name: Sodium Chloride
+    component_role: Solute
+    mass: 0.01

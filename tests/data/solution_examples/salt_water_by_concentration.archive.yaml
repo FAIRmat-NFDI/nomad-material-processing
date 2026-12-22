@@ -1,0 +1,21 @@
+# A solution entered by concentration instead of the mass of the solute: 250 g water,
+# NaCl at 0.5 mol/L in 250 mL of solution. Expected after processing: NaCl amount
+# 125 mmol and mass 7.31 g (from the molar mass), solution mass 257.3 g, density
+# 1.029 g/mL, NaCl mass fraction 2.84 %.
+# Units as stored: mass in kg, volume in L, molarity in mol/L.
+data:
+  m_def: nomad_material_processing.solution.general.Solution
+  name: Salt water by concentration
+  measured_volume: 0.25
+  components:
+  - m_def: nomad_material_processing.solution.general.SolutionComponent
+    name: Water
+    substance_name: Water
+    component_role: Solvent
+    mass: 0.25
+    density: 1.0
+  - m_def: nomad_material_processing.solution.general.SolutionComponent
+    name: Sodium chloride
+    substance_name: Sodium Chloride
+    component_role: Solute
+    molarity: 0.5

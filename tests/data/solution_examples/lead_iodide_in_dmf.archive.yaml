@@ -1,0 +1,21 @@
+# A precursor solution entered by concentration: the target molarity of the solute
+# and the pipetted volume of the solvent. Expected after processing: PbI2 amount
+# 10 mmol and mass 4.61 g (from the molar mass), DMF mass 9.44 g, solution mass
+# 14.05 g, density 1.405 g/mL.
+# Units as stored: volume in L, density in g/mL, molarity in mol/L.
+data:
+  m_def: nomad_material_processing.solution.general.Solution
+  name: 1 M lead iodide in DMF
+  measured_volume: 0.01
+  components:
+  - m_def: nomad_material_processing.solution.general.SolutionComponent
+    name: DMF
+    substance_name: N,N-Dimethylformamide
+    component_role: Solvent
+    volume: 0.01
+    density: 0.944
+  - m_def: nomad_material_processing.solution.general.SolutionComponent
+    name: Lead iodide
+    substance_name: Lead Iodide
+    component_role: Solute
+    molarity: 1.0
